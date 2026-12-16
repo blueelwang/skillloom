@@ -1,0 +1,220 @@
+use std::fmt;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::EngineError;
+
+/// Validated single-segment skill directory name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SkillName(String);
+
+impl SkillName {
+    pub fn new(raw: impl Into<String>) -> Result<Self, EngineError> {
+        let s = raw.into();
+        if s.is_empty()
+            || s.starts_with('.')
+            || s == ".."
+            || s.contains('/')
+            || s.contains('\\')
+            || s.contains('\0')
+            || s.trim() != s
+        {
+            return Err(EngineError::InvalidSkillName(s));
+        }
+        Ok(Self(s))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for SkillName {
+    type Error = EngineError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<SkillName> for String {
+    fn from(value: SkillName) -> Self {
+        value.0
+    }
+}
+
+impl fmt::Display for SkillName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for SkillName {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Lightweight metadata extracted from a skill's `SKILL.md` YAML frontmatter.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillMetadata {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub has_skill_md: bool,
+}
+
+/// Parse `SKILL.md` YAML frontmatter inside `skill_dir`.
+///
+/// Degrades gracefully: never returns an error for missing or malformed frontmatter.
+pub fn read_skill_metadata(skill_dir: &Path) -> SkillMetadata {
+    let skill_md = skill_dir.join("SKILL.md");
+    let Ok(content) = std::fs::read_to_string(&skill_md) else {
+        return SkillMetadata::default();
+    };
+    let mut meta = parse_frontmatter(&content);
+    meta.has_skill_md = true;
+    meta
+}
+
+/// Parse `name` and `description` fields from leading YAML frontmatter (`--- ... ---`).
+pub fn parse_frontmatter(content: &str) -> SkillMetadata {
+    let mut meta = SkillMetadata::default();
+    let trimmed = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let mut lines = trimmed.lines();
+
+    let Some(first) = lines.next() else {
+        return meta;
+    };
+    if first.trim() != "---" {
+        return meta;
+    }
+
+    let mut current_key: Option<&'static str> = None;
+    let mut multiline_buf = String::new();
+
+    for line in lines {
+        if line.trim() == "---" || line.trim() == "..." {
+            break;
+        }
+        if let Some(key) = current_key {
+            if line.starts_with(' ') || line.starts_with('\t') {
+                if !multiline_buf.is_empty() {
+                    multiline_buf.push(' ');
+                }
+                multiline_buf.push_str(line.trim());
+                continue;
+            } else {
+                assign_field(&mut meta, key, &multiline_buf);
+                current_key = None;
+                multiline_buf.clear();
+            }
+        }
+
+        if let Some((raw_k, raw_v)) = line.split_once(':') {
+            let key = raw_k.trim();
+            let val = raw_v.trim();
+            let target_key = match key {
+                "name" => Some("name"),
+                "description" => Some("description"),
+                _ => None,
+            };
+            if let Some(k) = target_key {
+                if val == "|" || val == ">" || val == "|-" || val == ">-" || val.is_empty() {
+                    current_key = Some(k);
+                    multiline_buf.clear();
+                } else {
+                    assign_field(&mut meta, k, unquote_yaml(val));
+                }
+            }
+        }
+    }
+
+    if let Some(key) = current_key {
+        assign_field(&mut meta, key, &multiline_buf);
+    }
+
+    meta
+}
+
+fn assign_field(meta: &mut SkillMetadata, key: &str, value: &str) {
+    let cleaned = value.trim();
+    if cleaned.is_empty() {
+        return;
+    }
+    match key {
+        "name" => meta.name = Some(cleaned.to_string()),
+        "description" => meta.description = Some(cleaned.to_string()),
+        _ => {}
+    }
+}
+
+fn unquote_yaml(raw: &str) -> &str {
+    let s = raw.trim();
+    if s.len() >= 2
+        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+    {
+        &s[1..s.len() - 1]
+    } else {
+        s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn skill_name_validation_accepts_valid_and_rejects_unsafe() {
+        for ok in ["git-workflow", "mysql_table_standard", "a-stock-2026"] {
+            assert!(SkillName::new(ok).is_ok(), "expected '{ok}' valid");
+        }
+        for bad in [
+            "",
+            ".hidden",
+            "..",
+            "../escape",
+            "a/b",
+            "a\\b",
+            " leading",
+            "trailing ",
+        ] {
+            assert!(SkillName::new(bad).is_err(), "expected '{bad}' rejected");
+        }
+    }
+
+    #[test]
+    fn parse_frontmatter_handles_quoted_unquoted_and_multiline() {
+        let md = r#"---
+name: "git-workflow"
+description: >
+  Safe multi-agent git workflow
+  that prevents conflicts.
+---
+# Body
+"#;
+        let meta = parse_frontmatter(md);
+        assert_eq!(meta.name.as_deref(), Some("git-workflow"));
+        assert_eq!(
+            meta.description.as_deref(),
+            Some("Safe multi-agent git workflow that prevents conflicts.")
+        );
+    }
+
+    #[test]
+    fn read_skill_metadata_degrades_gracefully_when_missing_or_malformed() {
+        let tmp = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let empty_meta = read_skill_metadata(tmp.path());
+        assert!(!empty_meta.has_skill_md);
+        assert_eq!(empty_meta.name, None);
+
+        std::fs::write(tmp.path().join("SKILL.md"), "# No frontmatter at all\n")
+            .unwrap_or_else(|e| panic!("{e}"));
+        let no_fm = read_skill_metadata(tmp.path());
+        assert!(no_fm.has_skill_md);
+        assert_eq!(no_fm.name, None);
+    }
+}

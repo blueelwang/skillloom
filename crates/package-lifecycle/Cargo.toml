@@ -1,0 +1,23 @@
+[package]
+name = "skillloom-package-lifecycle"
+description = "Multi-source skill installer, updater, ref-counted uninstaller, and config side-effect auditor for skillloom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skillloom-agent-registry.workspace = true
+skillloom-ssot-engine.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+walkdir.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

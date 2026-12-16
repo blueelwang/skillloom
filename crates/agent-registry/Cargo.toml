@@ -1,0 +1,20 @@
+[package]
+name = "skillloom-agent-registry"
+description = "Built-in and extensible AI coding agent adapter registry for skillloom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

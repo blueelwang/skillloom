@@ -1,0 +1,41 @@
+[workspace]
+members = [
+    "crates/agent-registry",
+    "crates/ssot-engine",
+    "crates/package-lifecycle",
+    "crates/auto-absorb",
+    "crates/context-hygiene",
+    "crates/cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/blueelwang/skillloom"
+rust-version = "1.85"
+
+[workspace.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+clap = { version = "4", features = ["derive"] }
+notify = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+similar = "2"
+skillloom-agent-registry = { path = "crates/agent-registry" }
+skillloom-auto-absorb = { path = "crates/auto-absorb" }
+skillloom-context-hygiene = { path = "crates/context-hygiene" }
+skillloom-package-lifecycle = { path = "crates/package-lifecycle" }
+skillloom-ssot-engine = { path = "crates/ssot-engine" }
+tempfile = "3"
+thiserror = "2"
+toml = "0.8"
+walkdir = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
