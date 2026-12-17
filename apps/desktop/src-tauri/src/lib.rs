@@ -2,10 +2,12 @@ mod commands;
 mod settings;
 mod state;
 
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
 
 use crate::state::AppState;
 
