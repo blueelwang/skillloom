@@ -1,0 +1,33 @@
+[package]
+name = "skillloom-desktop"
+description = "Tauri 2 menubar/tray desktop application for SkillLoom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "skillloom_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+skillloom-agent-registry.workspace = true
+skillloom-auto-absorb.workspace = true
+skillloom-context-hygiene.workspace = true
+skillloom-package-lifecycle.workspace = true
+skillloom-ssot-engine.workspace = true
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

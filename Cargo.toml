@@ -6,6 +6,7 @@ members = [
     "crates/auto-absorb",
     "crates/context-hygiene",
     "crates/cli",
+    "apps/desktop/src-tauri",
 ]
 resolver = "2"
 

@@ -104,6 +104,14 @@ cd skillloom
 cargo install --path crates/cli
 ```
 
+### Desktop Menubar App (Tauri 2)
+
+```bash
+pnpm --dir apps/desktop install
+pnpm --dir apps/desktop run tauri dev      # Run locally with live menubar tray
+pnpm --dir apps/desktop run tauri build    # Package native .app / .dmg / installer
+```
+
 ### Everyday Commands
 
 ```bash
@@ -183,12 +191,13 @@ crates/
   - [x] `auto-absorb` (real-time OS watcher, debounce, 3-way intake classification, SafeNotify & AutoSafe)
   - [x] `context-hygiene` (prompt token budget audit, stale detection, cold archive & restore)
   - [x] `cli` (single zero-dependency binary + `--json`)
-- [ ] **Stage 2 (Desktop Menubar / Tray App — Tauri 2 + React/TS)**
-  - [ ] Background resident tray watcher with native OS notifications for one-click absorb
-  - [ ] Visual Skill × Agent toggle matrix
-  - [ ] Side-by-side drift conflict Diff viewer
-  - [ ] Token budget dashboard & one-click stale skill archiver
-  - [ ] Transaction history & one-click rollback UI
+- [x] **Stage 2 (Desktop Menubar / Tray App — Tauri 2 + React/TS)**
+  - [x] Background resident tray watcher with native OS notifications for one-click absorb
+  - [x] Visual Skill × Agent toggle matrix
+  - [x] Inline drift conflict Diff viewer
+  - [x] Token budget dashboard & one-click stale skill archiver
+  - [x] Transaction history & one-click rollback UI
+  - [x] Built-in one-click EN / 中文 interface switcher
 
 ---
 

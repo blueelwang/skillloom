@@ -27,4 +27,4 @@
 - `auto-absorb` → [SPEC-auto-absorb.md](./SPEC-auto-absorb.md)
 - `context-hygiene` → [SPEC-context-hygiene.md](./SPEC-context-hygiene.md)
 - `cli` → [SPEC-cli.md](./SPEC-cli.md)
-- `desktop-app` → `SPEC-desktop-app.md` (pending)
+- `desktop-app` → [SPEC-desktop-app.md](./SPEC-desktop-app.md)
