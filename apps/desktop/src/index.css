@@ -9,6 +9,15 @@ body {
   overflow: hidden;
 }
 
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
 /* Subtle macOS-style scrollbars */
 ::-webkit-scrollbar {
   width: 7px;

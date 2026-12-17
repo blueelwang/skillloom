@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use skillloom_agent_registry::{AgentId, DiscoveryMode, SyncMode};
 use skillloom_package_lifecycle::{LockedSkill, PackageManager};
-use skillloom_ssot_engine::{EngineError, SkillName};
+use skillloom_ssot_engine::{EngineError, SkillName, resolve_dev_source_path};
 
 use crate::error::HygieneError;
 use crate::tokens::estimate_skill_tokens;
@@ -98,10 +98,12 @@ pub fn archive_skill(
     }
 
     // 2. Unmount Hub symlink (if dev_source) OR move Hub dir into cold archive
-    let dev_source_path = manifest.dev_sources.remove(skill);
-    if dev_source_path.is_some() {
+    let detected_dev_path = resolve_dev_source_path(&manifest, registry.hub_dir(), skill);
+    let manifest_dev_removed = manifest.dev_sources.remove(skill);
+    if manifest_dev_removed.is_some() {
         manifest_changed = true;
     }
+    let dev_source_path = manifest_dev_removed.or(detected_dev_path);
 
     if let Ok(meta) = std::fs::symlink_metadata(&hub_skill) {
         if meta.file_type().is_symlink() {

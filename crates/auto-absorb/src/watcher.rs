@@ -105,16 +105,44 @@ pub fn start_watcher(
     };
 
     let mut dev_roots: Vec<WatchedDevSource> = Vec::new();
+    let mut watched_dev_skills: HashSet<SkillName> = HashSet::new();
     if let Ok(manifest) = engine.load_manifest() {
         for (skill, src_path) in manifest.dev_sources {
             if src_path.exists() {
                 let c = std::fs::canonicalize(&src_path).unwrap_or(src_path);
                 if watcher.watch(&c, RecursiveMode::Recursive).is_ok() {
+                    watched_dev_skills.insert(skill.clone());
                     dev_roots.push(WatchedDevSource {
                         skill,
                         canonical_dir: c,
                     });
                 }
+            }
+        }
+    }
+    // Also watch manually symlinked Hub entries (e.g. ~/.agents/skills/foo -> ~/dev/skills/foo)
+    if let Ok(rd) = std::fs::read_dir(hub_dir) {
+        let canonical_hub_ref = canonical_hub.as_deref();
+        for entry in rd.flatten() {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let Ok(skill) = SkillName::new(fname) else {
+                continue;
+            };
+            if watched_dev_skills.contains(&skill) {
+                continue;
+            }
+            let p = entry.path();
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink())
+                && let Ok(target) = std::fs::canonicalize(&p)
+                && target.is_dir()
+                && canonical_hub_ref.is_none_or(|h| !target.starts_with(h))
+                && watcher.watch(&target, RecursiveMode::Recursive).is_ok()
+            {
+                watched_dev_skills.insert(skill.clone());
+                dev_roots.push(WatchedDevSource {
+                    skill,
+                    canonical_dir: target,
+                });
             }
         }
     }

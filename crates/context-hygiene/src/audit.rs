@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use skillloom_agent_registry::{AgentId, AgentRegistry, DiscoveryMode};
 use skillloom_package_lifecycle::PackageManager;
-use skillloom_ssot_engine::SkillName;
+use skillloom_ssot_engine::{SkillName, resolve_dev_source_path};
 
 use crate::error::HygieneError;
 use crate::tokens::estimate_skill_tokens;
@@ -113,7 +113,7 @@ pub fn run_audit(
 
             let (startup_tokens, full_tokens) = estimate_skill_tokens(&path, skill.as_str());
             let is_heavy = startup_tokens >= opts.heavy_token_threshold;
-            let is_dev_source = manifest.dev_sources.contains_key(&skill);
+            let is_dev_source = resolve_dev_source_path(&manifest, hub_dir, &skill).is_some();
 
             let usage = usage_map.get(&skill).cloned().unwrap_or_default();
             let mtime = skill_md_mtime(&path);

@@ -18,7 +18,7 @@ pub use error::EngineError;
 pub use hash::hash_dir;
 pub use journal::{JournalStore, TransactionRecord, TransactionSummary, TxAction, UndoResult};
 pub use manifest::{CURRENT_MANIFEST_VERSION, Manifest, TargetPolicy};
-pub use skill::{SkillMetadata, SkillName, read_skill_metadata};
+pub use skill::{SkillMetadata, SkillName, read_skill_metadata, resolve_dev_source_path};
 pub use status::{CellState, SkillMatrix, SkillMatrixRow, SkillSource};
 pub use sync::{PromoteDestination, SyncAction, SyncOptions, SyncPlan, SyncResult};
 

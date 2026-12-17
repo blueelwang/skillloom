@@ -1,9 +1,10 @@
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::EngineError;
+use crate::manifest::Manifest;
 
 /// Validated single-segment skill directory name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -159,6 +160,33 @@ fn unquote_yaml(raw: &str) -> &str {
     } else {
         s
     }
+}
+
+/// Determine whether a Hub skill is a self-developed source and return its source path.
+///
+/// Recognizes BOTH:
+/// 1. Explicitly declared entries in `manifest.dev_sources`, AND
+/// 2. Manually symlinked entries in `hub_dir/<skill>` pointing outside `hub_dir`
+///    (e.g., `ln -s ~/dev/skills/foo ~/.agents/skills/foo`).
+pub fn resolve_dev_source_path(
+    manifest: &Manifest,
+    hub_dir: &Path,
+    skill: &SkillName,
+) -> Option<PathBuf> {
+    if let Some(declared) = manifest.dev_sources.get(skill) {
+        return Some(declared.clone());
+    }
+    let hub_entry = hub_dir.join(skill.as_str());
+    let meta = std::fs::symlink_metadata(&hub_entry).ok()?;
+    if !meta.file_type().is_symlink() {
+        return None;
+    }
+    let target = std::fs::canonicalize(&hub_entry).ok()?;
+    let canonical_hub = std::fs::canonicalize(hub_dir).unwrap_or_else(|_| hub_dir.to_path_buf());
+    if target.starts_with(&canonical_hub) {
+        return None;
+    }
+    Some(target)
 }
 
 #[cfg(test)]
