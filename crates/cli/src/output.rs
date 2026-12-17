@@ -575,6 +575,26 @@ pub fn print_watch_event(ev: &WatchEvent) {
         WatchEvent::CandidateCleared { id } => {
             println!("[CLEARED ] {id}");
         }
+        WatchEvent::HubUpdated {
+            skill,
+            new_hash,
+            synced_copy_agents,
+            tx_id,
+        } => {
+            if synced_copy_agents.is_empty() {
+                println!(
+                    "[HUB UPD ] {skill} updated in-place (sha256: {:.10})",
+                    new_hash
+                );
+            } else {
+                let list: Vec<&str> = synced_copy_agents.iter().map(|a| a.as_str()).collect();
+                println!(
+                    "[HUB UPD ] {skill} updated -> synced Copy agents: {} (tx: {})",
+                    list.join(", "),
+                    tx_id.as_deref().unwrap_or("none")
+                );
+            }
+        }
         WatchEvent::WatchError { message } => {
             eprintln!("[WATCH ERR] {message}");
         }

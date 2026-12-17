@@ -294,3 +294,103 @@ fn live_watcher_auto_safe_absorbs_new_skill_but_pauses_on_drift_conflict() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(hub_existing.contains("Canonical Hub v1"));
 }
+
+#[test]
+fn live_watcher_hub_inplace_edit_via_symlink_syncs_copy_agents_and_is_undoable() {
+    use skillloom_agent_registry::SyncMode;
+    use skillloom_ssot_engine::{Manifest, SkillName, SyncOptions, TargetPolicy};
+
+    let tmp = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let home = tmp.path();
+
+    // Hub has `shared-skill` v1
+    let hub_skill = home.join(".agents/skills/shared-skill");
+    write_skill(&hub_skill, "shared-skill", "# Shared v1");
+    fs::create_dir_all(home.join(".workbuddy/skills")).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(home.join(".kiro/skills")).unwrap_or_else(|e| panic!("{e}"));
+
+    let env = MockEnv::with_home(home);
+    let reg = AgentRegistry::load(&env, None).unwrap_or_else(|e| panic!("{e}"));
+    let engine = SsotEngine::new(reg).unwrap_or_else(|e| panic!("{e}"));
+
+    // WorkBuddy uses Symlink; Kiro uses Copy mode
+    let skill_name = SkillName::new("shared-skill").unwrap_or_else(|e| panic!("{e}"));
+    let mut manifest = Manifest::default();
+    let mut wb_policy = TargetPolicy::default();
+    wb_policy.skills.insert(skill_name.clone());
+    manifest.targets.insert(
+        AgentId::new("workbuddy").unwrap_or_else(|e| panic!("{e}")),
+        wb_policy,
+    );
+    let mut kiro_policy = TargetPolicy::default();
+    kiro_policy.skills.insert(skill_name.clone());
+    kiro_policy.sync_mode_override = Some(SyncMode::Copy);
+    manifest.targets.insert(
+        AgentId::new("kiro").unwrap_or_else(|e| panic!("{e}")),
+        kiro_policy,
+    );
+    engine
+        .save_manifest(&manifest)
+        .unwrap_or_else(|e| panic!("{e}"));
+    engine
+        .apply_sync(SyncOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    let kiro_copy = home.join(".kiro/skills/shared-skill");
+    let kiro_v1_hash = SsotEngine::hash_dir(&kiro_copy).unwrap_or_else(|e| panic!("{e}"));
+    assert!(home.join(".workbuddy/skills/shared-skill").is_symlink());
+    assert!(!kiro_copy.is_symlink());
+
+    let svc = AbsorbService::new(engine);
+    let (handle, rx) = svc
+        .start_watcher(WatchConfig {
+            policy: AbsorbPolicy::SafeNotify,
+            debounce: Duration::from_millis(120),
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    // Scenario B: WorkBuddy writes v2 IN-PLACE through its symlink into ~/.agents/skills/shared-skill!
+    fs::write(
+        home.join(".workbuddy/skills/shared-skill/SKILL.md"),
+        "---\nname: shared-skill\ndescription: Updated by WorkBuddy\n---\n# Shared v2!\n",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut hub_event = None;
+    while Instant::now() < deadline {
+        if let Ok(ev) = rx.recv_timeout(Duration::from_millis(200))
+            && let WatchEvent::HubUpdated {
+                ref skill,
+                ref synced_copy_agents,
+                ..
+            } = ev
+            && skill.as_str() == "shared-skill"
+            && synced_copy_agents.iter().any(|a| a.as_str() == "kiro")
+        {
+            hub_event = Some(ev);
+            break;
+        }
+    }
+
+    handle.stop();
+
+    assert!(
+        hub_event.is_some(),
+        "expected WatchEvent::HubUpdated syncing kiro Copy agent"
+    );
+
+    // Kiro's Copy-mode directory must now match Hub v2!
+    let hub_v2_hash = SsotEngine::hash_dir(&hub_skill).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        SsotEngine::hash_dir(&kiro_copy).unwrap_or_else(|e| panic!("{e}")),
+        hub_v2_hash
+    );
+
+    // And the automatic copy sync is reversible via undo!
+    svc.engine().undo(None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        SsotEngine::hash_dir(&kiro_copy).unwrap_or_else(|e| panic!("{e}")),
+        kiro_v1_hash
+    );
+}

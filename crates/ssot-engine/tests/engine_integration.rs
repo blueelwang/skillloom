@@ -328,3 +328,30 @@ fn promote_to_hub_and_dev_are_fully_reversible_with_undo() {
     assert!(codex_local.join("SKILL.md").exists());
     assert!(!home.join(".agents/skills/report-analyzer").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn manually_symlinked_external_hub_skill_is_detected_as_dev_source() {
+    let tmp = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let home = tmp.path();
+
+    let dev_dir = home.join("dev/skills/mysql-ddl-checker");
+    write_skill(&dev_dir, "mysql-ddl-checker", "# Custom local dev skill");
+    let hub_dir = home.join(".agents/skills");
+    fs::create_dir_all(&hub_dir).unwrap_or_else(|e| panic!("{e}"));
+    std::os::unix::fs::symlink(&dev_dir, hub_dir.join("mysql-ddl-checker"))
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    let env = MockEnv::with_home(home);
+    let reg = AgentRegistry::load(&env, None).unwrap_or_else(|e| panic!("{e}"));
+    let engine = SsotEngine::new(reg).unwrap_or_else(|e| panic!("{e}"));
+
+    // Even with an empty manifest (not listed in dev_sources), status must classify it as Dev!
+    let matrix = engine.status().unwrap_or_else(|e| panic!("{e}"));
+    let row = matrix
+        .rows
+        .iter()
+        .find(|r| r.skill.as_str() == "mysql-ddl-checker")
+        .unwrap_or_else(|| panic!("mysql-ddl-checker row missing"));
+    assert_eq!(row.source, SkillSource::Dev);
+}

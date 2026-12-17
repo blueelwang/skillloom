@@ -293,4 +293,22 @@ fn ref_counted_uninstall_detach_dev_protection_and_side_effect_audit() {
             .skills
             .contains_key(&zip_skill)
     );
+
+    // 7. Scenario B: in-place Hub edit refreshes lock.toml content_hash idempotently
+    let refreshed = pm
+        .refresh_lock_hash(&zip_skill, "new_sha256_after_inplace_edit")
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(refreshed);
+    assert_eq!(
+        pm.load_lockfile()
+            .unwrap_or_else(|e| panic!("{e}"))
+            .skills
+            .get(&zip_skill)
+            .map(|e| e.content_hash.as_str()),
+        Some("new_sha256_after_inplace_edit")
+    );
+    assert!(
+        !pm.refresh_lock_hash(&zip_skill, "new_sha256_after_inplace_edit")
+            .unwrap_or_else(|e| panic!("{e}"))
+    );
 }

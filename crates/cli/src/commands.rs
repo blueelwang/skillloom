@@ -304,6 +304,7 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
         }
 
         Command::Watch { auto, debounce_ms } => {
+            let pm = PackageManager::new(engine.clone());
             let svc = AbsorbService::new(engine);
             let policy = if auto {
                 AbsorbPolicy::AutoSafe
@@ -319,11 +320,19 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
 
             if !json {
                 println!(
-                    "Watching installed agent skill directories (policy={:?}, debounce={}ms). Press Ctrl+C to stop.",
+                    "Watching installed agent skill directories & Hub (policy={:?}, debounce={}ms). Press Ctrl+C to stop.",
                     policy, debounce_ms
                 );
             }
             for ev in rx {
+                if let skillloom_auto_absorb::WatchEvent::HubUpdated {
+                    ref skill,
+                    ref new_hash,
+                    ..
+                } = ev
+                {
+                    let _ = pm.refresh_lock_hash(skill, new_hash);
+                }
                 if json {
                     output::print_ndjson(&ev)?;
                 } else {

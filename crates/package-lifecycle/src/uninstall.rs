@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use skillloom_agent_registry::{AgentId, DiscoveryMode};
-use skillloom_ssot_engine::{EngineError, SkillName, SsotEngine};
+use skillloom_ssot_engine::{EngineError, SkillName, SsotEngine, resolve_dev_source_path};
 
 use crate::error::LifecycleError;
 use crate::lockfile::load_lockfile;
@@ -52,7 +52,7 @@ pub fn inspect_references(
     let manifest = engine.load_manifest()?;
     let hub_skill = registry.hub_dir().join(skill.as_str());
     let exists_in_hub = hub_skill.symlink_metadata().is_ok();
-    let is_dev_source = manifest.dev_sources.contains_key(skill);
+    let is_dev_source = resolve_dev_source_path(&manifest, registry.hub_dir(), skill).is_some();
 
     let mut dedicated_set: BTreeSet<AgentId> = BTreeSet::new();
     let mut native_set: BTreeSet<AgentId> = BTreeSet::new();
@@ -219,10 +219,12 @@ pub fn uninstall_skill(
     }
 
     // 2. Remove from Hub: unmount symlink if dev_source (preserving source code!), else backup Hub dir.
-    let preserved_dev_source = manifest.dev_sources.remove(skill);
-    if preserved_dev_source.is_some() {
+    let symlink_dev_path = resolve_dev_source_path(&manifest, registry.hub_dir(), skill);
+    let manifest_dev_removed = manifest.dev_sources.remove(skill);
+    if manifest_dev_removed.is_some() {
         manifest_changed = true;
     }
+    let preserved_dev_source = manifest_dev_removed.or(symlink_dev_path);
 
     let hub_skill = registry.hub_dir().join(skill.as_str());
     let mut removed_from_hub = false;

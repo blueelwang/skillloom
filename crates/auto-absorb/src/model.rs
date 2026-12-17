@@ -132,6 +132,14 @@ pub enum WatchEvent {
     CandidateCleared {
         id: String,
     },
+    /// Fired when an existing Hub (or mounted dev_source) skill is modified in place
+    /// (e.g., an agent writes through a symlink into `~/.agents/skills/<skill>`).
+    HubUpdated {
+        skill: SkillName,
+        new_hash: String,
+        synced_copy_agents: Vec<AgentId>,
+        tx_id: Option<String>,
+    },
     WatchError {
         message: String,
     },

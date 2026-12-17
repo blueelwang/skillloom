@@ -6,7 +6,7 @@ use skillloom_agent_registry::{AgentId, AgentRegistry, DiscoveryMode, SyncMode};
 use crate::doctor::{active_agents, dirs_have_same_hash, effective_sync_mode, scan_hub_skills};
 use crate::error::EngineError;
 use crate::manifest::{Manifest, TargetPolicy};
-use crate::skill::{SkillMetadata, SkillName};
+use crate::skill::{SkillMetadata, SkillName, resolve_dev_source_path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -57,7 +57,7 @@ pub fn build_status_matrix(
     let mut rows = Vec::with_capacity(hub_skills.len());
 
     for (skill, (hub_path, metadata)) in hub_skills {
-        let source = if manifest.dev_sources.contains_key(&skill) {
+        let source = if resolve_dev_source_path(manifest, hub_dir, &skill).is_some() {
             SkillSource::Dev
         } else {
             SkillSource::Hub
