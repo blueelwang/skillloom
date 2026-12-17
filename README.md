@@ -8,12 +8,13 @@ Weave scattered `SKILL.md` directories across Claude Code, Codex, Cursor, Qoder,
 
 **English** | [简体中文](./README.zh-CN.md)
 
+[![Release](https://img.shields.io/github/v/release/blueelwang/skillloom?color=4f46e5)](https://github.com/blueelwang/skillloom/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg)](https://www.rust-lang.org/)
 [![Desktop: Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React-24C8DB.svg)](./apps/desktop)
 [![Agents: 14 Built-in](https://img.shields.io/badge/Agents-14%20Built--in%20%2B%20TOML-6366F1.svg)](#supported-agents-14-built-in--custom-toml)
 
-[Why SkillLoom](#why-skillloom) · [Visual Tour](#visual-tour) · [How It Differs](#how-skillloom-compares) · [Architecture](#architecture) · [Supported Agents](#supported-agents-14-built-in--custom-toml) · [Quick Start](#quick-start) · [CLI Reference](#everyday-cli-commands)
+[Download](#download--install) · [Why SkillLoom](#why-skillloom) · [Visual Tour](#visual-tour) · [How It Differs](#how-skillloom-compares) · [Architecture](#architecture) · [Supported Agents](#supported-agents-14-built-in--custom-toml) · [CLI Reference](#everyday-cli-commands)
 
 <br />
 
@@ -151,9 +152,31 @@ sync_mode = "symlink"       # or "copy"
 
 ---
 
-## Quick Start
+## Download & Install
 
-### 1. Install the CLI (Rust 1.85+)
+### Desktop App (Prebuilt Installers — No Rust Required)
+
+Grab the latest native installer from [GitHub Releases](https://github.com/blueelwang/skillloom/releases/latest):
+
+| Platform | Desktop App | CLI Binary |
+|---|---|---|
+| **macOS (Apple Silicon `arm64`)** | [SkillLoom_0.1.0_aarch64.dmg](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_aarch64.dmg) | [skillloom-v0.1.0-aarch64-apple-darwin.tar.gz](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-aarch64-apple-darwin.tar.gz) |
+| **macOS (Intel `x86_64`)** | [SkillLoom_0.1.0_x64.dmg](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_x64.dmg) | [skillloom-v0.1.0-x86_64-apple-darwin.tar.gz](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-x86_64-apple-darwin.tar.gz) |
+| **Windows (`x86_64`)** | [Setup.exe](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_x64-setup.exe) · [MSI](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_x64_en-US.msi) | [skillloom-v0.1.0-x86_64-pc-windows-msvc.zip](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-x86_64-pc-windows-msvc.zip) |
+| **Linux (`x86_64`)** | [AppImage](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_amd64.AppImage) · [DEB](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_amd64.deb) | [skillloom-v0.1.0-x86_64-unknown-linux-gnu.tar.gz](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-x86_64-unknown-linux-gnu.tar.gz) |
+
+> **macOS Gatekeeper Note**: Open-source builds are currently unsigned. After dragging `SkillLoom.app` to Applications, if macOS warns about an unidentified developer, run:
+> ```bash
+> xattr -cr /Applications/SkillLoom.app
+> ```
+
+### One-Line CLI Install (macOS & Linux)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/blueelwang/skillloom/main/install.sh | bash
+```
+
+### Build from Source (Rust 1.85+)
 
 ```bash
 git clone git@github.com:blueelwang/skillloom.git
@@ -161,7 +184,7 @@ cd skillloom
 cargo install --path crates/cli
 ```
 
-### 2. Run or Package the Desktop App (Tauri 2 + React)
+### Run or Package the Desktop App from Source (Tauri 2 + React)
 
 ```bash
 pnpm --dir apps/desktop install

@@ -8,12 +8,13 @@
 
 **简体中文** | [English](./README.md)
 
+[![Release](https://img.shields.io/github/v/release/blueelwang/skillloom?color=4f46e5)](https://github.com/blueelwang/skillloom/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg)](https://www.rust-lang.org/)
 [![Desktop: Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React-24C8DB.svg)](./apps/desktop)
 [![Agents: 14 Built-in](https://img.shields.io/badge/Agents-14%20Built--in%20%2B%20TOML-6366F1.svg)](#支持的-agent14-款内置--自定义-toml)
 
-[为什么需要 SkillLoom](#为什么需要-skillloom) · [界面预览](#界面预览) · [方案对比](#与现有方案对比) · [核心架构](#核心架构) · [支持的 Agent](#支持的-agent14-款内置--自定义-toml) · [快速开始](#快速开始) · [常用 CLI 命令](#常用-cli-命令)
+[下载安装](#下载与安装) · [为什么需要 SkillLoom](#为什么需要-skillloom) · [界面预览](#界面预览) · [方案对比](#与现有方案对比) · [核心架构](#核心架构) · [支持的 Agent](#支持的-agent14-款内置--自定义-toml) · [常用 CLI 命令](#常用-cli-命令)
 
 <br />
 
@@ -153,9 +154,31 @@ sync_mode = "symlink"       # 可选："copy"
 
 ---
 
-## 快速开始
+## 下载与安装
 
-### 1. 安装 CLI（需要 Rust 1.85+）
+### 桌面应用（预编译安装包，无需配置 Rust 环境）
+
+直接前往 [GitHub Releases](https://github.com/blueelwang/skillloom/releases/latest) 下载对应平台安装包：
+
+| 平台 | 桌面端安装包 | 独立 CLI 二进制 |
+|---|---|---|
+| **macOS (Apple Silicon `arm64`)** | [SkillLoom_0.1.0_aarch64.dmg](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_aarch64.dmg) | [skillloom-v0.1.0-aarch64-apple-darwin.tar.gz](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-aarch64-apple-darwin.tar.gz) |
+| **macOS (Intel `x86_64`)** | [SkillLoom_0.1.0_x64.dmg](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_x64.dmg) | [skillloom-v0.1.0-x86_64-apple-darwin.tar.gz](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-x86_64-apple-darwin.tar.gz) |
+| **Windows (`x86_64`)** | [Setup.exe](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_x64-setup.exe) · [MSI](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_x64_en-US.msi) | [skillloom-v0.1.0-x86_64-pc-windows-msvc.zip](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-x86_64-pc-windows-msvc.zip) |
+| **Linux (`x86_64`)** | [AppImage](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_amd64.AppImage) · [DEB](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/SkillLoom_0.1.0_amd64.deb) | [skillloom-v0.1.0-x86_64-unknown-linux-gnu.tar.gz](https://github.com/blueelwang/skillloom/releases/download/v0.1.0/skillloom-v0.1.0-x86_64-unknown-linux-gnu.tar.gz) |
+
+> **macOS 首次打开提示**：开源版本目前尚未购买 Apple 开发者证书签名。拖入「应用程序」后，如提示“无法打开”或“已损坏”，执行以下命令解除隔离即可：
+> ```bash
+> xattr -cr /Applications/SkillLoom.app
+> ```
+
+### 一行命令安装 CLI（macOS & Linux）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/blueelwang/skillloom/main/install.sh | bash
+```
+
+### 从源码编译 CLI（需要 Rust 1.85+）
 
 ```bash
 git clone git@github.com:blueelwang/skillloom.git
@@ -163,7 +186,7 @@ cd skillloom
 cargo install --path crates/cli
 ```
 
-### 2. 运行或打包桌面应用（Tauri 2 + React）
+### 从源码运行或打包桌面应用（Tauri 2 + React）
 
 ```bash
 pnpm --dir apps/desktop install
