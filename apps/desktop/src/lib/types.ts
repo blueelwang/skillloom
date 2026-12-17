@@ -149,6 +149,13 @@ export type WatchEvent =
   | { event: "candidate_detected"; candidate: IntakeCandidate }
   | { event: "auto_absorbed"; candidate: IntakeCandidate; tx_id: string | null }
   | { event: "candidate_cleared"; id: string }
+  | {
+      event: "hub_updated";
+      skill: string;
+      new_hash: string;
+      synced_copy_agents: string[];
+      tx_id: string | null;
+    }
   | { event: "watch_error"; message: string };
 
 export interface ConfigRefHit {

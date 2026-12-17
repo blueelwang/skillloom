@@ -5,6 +5,7 @@ use skillloom_agent_registry::{AgentRegistry, SystemEnv};
 use skillloom_auto_absorb::{
     AbsorbService, IntakeClassification, WatchConfig, WatchEvent, WatchHandle,
 };
+use skillloom_package_lifecycle::PackageManager;
 use skillloom_ssot_engine::SsotEngine;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
@@ -46,6 +47,7 @@ impl AppState {
 
         let reg = AgentRegistry::load(&SystemEnv, None).map_err(|e| e.to_string())?;
         let engine = SsotEngine::new(reg).map_err(|e| e.to_string())?;
+        let pm = PackageManager::new(engine.clone());
         let svc = AbsorbService::new(engine);
 
         let (handle, rx) = svc
@@ -65,6 +67,14 @@ impl AppState {
 
         std::thread::spawn(move || {
             for ev in rx {
+                if let WatchEvent::HubUpdated {
+                    ref skill,
+                    ref new_hash,
+                    ..
+                } = ev
+                {
+                    let _ = pm.refresh_lock_hash(skill, new_hash);
+                }
                 let _ = app_clone.emit(WATCH_EVENT_NAME, &ev);
                 if notify_enabled {
                     send_os_notification(&app_clone, &ev, lang);
@@ -130,6 +140,36 @@ fn send_os_notification(app: &AppHandle, ev: &WatchEvent, lang: UiLanguage) {
                 ),
             ),
         },
+        WatchEvent::HubUpdated {
+            skill,
+            synced_copy_agents,
+            ..
+        } => {
+            if synced_copy_agents.is_empty() {
+                match lang {
+                    UiLanguage::Zh => (
+                        "SkillLoom：真源技能已更新",
+                        format!("{} 内容已同步更新（所有软链端已立即生效）", skill),
+                    ),
+                    UiLanguage::En => (
+                        "SkillLoom: Hub Skill Updated",
+                        format!("'{}' updated in-place (all linked agents synced)", skill),
+                    ),
+                }
+            } else {
+                let names: Vec<&str> = synced_copy_agents.iter().map(|a| a.as_str()).collect();
+                match lang {
+                    UiLanguage::Zh => (
+                        "SkillLoom：真源变更已同步 Copy 端",
+                        format!("{} 已自动同步至：{}", skill, names.join(", ")),
+                    ),
+                    UiLanguage::En => (
+                        "SkillLoom: Hub Update Synced",
+                        format!("Synced '{}' to Copy agents: {}", skill, names.join(", ")),
+                    ),
+                }
+            }
+        }
         WatchEvent::CandidateCleared { .. } | WatchEvent::WatchError { .. } => return,
     };
 

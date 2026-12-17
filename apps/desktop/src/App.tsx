@@ -102,6 +102,12 @@ export function App() {
           flash("ok", `Detected ${ev.candidate.id}`);
         } else if (ev.event === "auto_absorbed") {
           flash("ok", `Auto-absorbed ${ev.candidate.id}`);
+        } else if (ev.event === "hub_updated") {
+          const extra =
+            ev.synced_copy_agents.length > 0
+              ? ` -> synced ${ev.synced_copy_agents.join(", ")}`
+              : "";
+          flash("ok", `Hub updated: ${ev.skill}${extra}`);
         } else if (ev.event === "watch_error") {
           flash("err", ev.message);
         }

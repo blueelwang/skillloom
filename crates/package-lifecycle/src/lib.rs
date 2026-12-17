@@ -97,4 +97,24 @@ impl PackageManager {
     pub fn update(&self, skill: &SkillName) -> Result<InstallResult, LifecycleError> {
         installer::update_skill(&self.engine, &self.lockfile_path, skill)
     }
+
+    /// Refresh `content_hash` and `updated_at` in `lock.toml` when an already-locked Hub skill
+    /// is edited in-place (e.g., an agent wrote through a symlink). Returns `Ok(true)` if updated.
+    pub fn refresh_lock_hash(
+        &self,
+        skill: &SkillName,
+        new_hash: &str,
+    ) -> Result<bool, LifecycleError> {
+        let mut lock = lockfile::load_lockfile(&self.lockfile_path)?;
+        let Some(entry) = lock.skills.get_mut(skill) else {
+            return Ok(false);
+        };
+        if entry.content_hash == new_hash {
+            return Ok(false);
+        }
+        entry.content_hash = new_hash.to_string();
+        entry.updated_at = chrono::Utc::now();
+        lockfile::save_lockfile(&self.lockfile_path, &lock)?;
+        Ok(true)
+    }
 }
