@@ -8,6 +8,7 @@ Weave scattered `SKILL.md` directories across Claude Code, Codex, Cursor, Qoder,
 
 **English** | [简体中文](./README.zh-CN.md)
 
+[![CI](https://github.com/blueelwang/skillloom/actions/workflows/ci.yml/badge.svg)](https://github.com/blueelwang/skillloom/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/blueelwang/skillloom?color=4f46e5)](https://github.com/blueelwang/skillloom/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg)](https://www.rust-lang.org/)
