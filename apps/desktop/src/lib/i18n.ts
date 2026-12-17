@@ -2,7 +2,7 @@ import type { UiLanguage } from "./types";
 
 export const MESSAGES = {
   en: {
-    appTagline: "Single Source of Truth",
+    appTagline: "AI Agent Skill Manager",
     navMatrix: "Matrix",
     navIntake: "Intake Queue",
     navHygiene: "Context Hygiene",
@@ -98,7 +98,7 @@ export const MESSAGES = {
     diffChangedFiles: "changed file(s)",
   },
   zh: {
-    appTagline: "多 Agent 技能单一真源",
+    appTagline: "多 Agent 技能管理器",
     navMatrix: "分发矩阵",
     navIntake: "反向收编",
     navHygiene: "Token 账单",

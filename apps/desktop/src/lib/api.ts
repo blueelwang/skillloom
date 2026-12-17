@@ -1,5 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  DEMO_AGENTS,
+  DEMO_ARCHIVED,
+  DEMO_AUDIT,
+  DEMO_DOCTOR,
+  DEMO_HISTORY,
+  DEMO_INTAKE,
+  DEMO_MATRIX,
+  DEMO_REFS,
+  demoSettings,
+} from "./demoData";
 import type {
   AbsorbDecision,
   AppSettings,
@@ -28,14 +39,27 @@ import type {
   WatchEvent,
 } from "./types";
 
+function isBrowserDemo(): boolean {
+  if (typeof window === "undefined") return false;
+  const hasTauri = "__TAURI_INTERNALS__" in window;
+  return !hasTauri && new URLSearchParams(window.location.search).get("demo") === "1";
+}
+
 export const api = {
   getAgents: (includeAll: boolean) =>
-    invoke<DetectedAgent[]>("get_agents", { includeAll }),
+    isBrowserDemo()
+      ? Promise.resolve(DEMO_AGENTS)
+      : invoke<DetectedAgent[]>("get_agents", { includeAll }),
 
-  getStatus: () => invoke<SkillMatrix>("get_status"),
-  runDoctor: () => invoke<DoctorReport>("run_doctor"),
+  getStatus: () =>
+    isBrowserDemo() ? Promise.resolve(DEMO_MATRIX) : invoke<SkillMatrix>("get_status"),
+  runDoctor: () =>
+    isBrowserDemo() ? Promise.resolve(DEMO_DOCTOR) : invoke<DoctorReport>("run_doctor"),
 
-  planSync: (opts: SyncOptions) => invoke<SyncPlan>("plan_sync", { opts }),
+  planSync: (opts: SyncOptions) =>
+    isBrowserDemo()
+      ? Promise.resolve({ actions: [], warnings: [] })
+      : invoke<SyncPlan>("plan_sync", { opts }),
   applySync: (opts: SyncOptions) => invoke<SyncResult>("apply_sync", { opts }),
 
   diffAgentSkill: (agent: string, skill: string) =>
@@ -48,38 +72,55 @@ export const api = {
     invoke<InstallResult>("install_skill", { source, opts }),
 
   inspectRefs: (skill: string) =>
-    invoke<SkillReferences>("inspect_refs", { skill }),
+    isBrowserDemo()
+      ? Promise.resolve({ ...DEMO_REFS, skill })
+      : invoke<SkillReferences>("inspect_refs", { skill }),
 
   uninstallSkill: (skill: string, opts: UninstallOptions) =>
     invoke<UninstallResult>("uninstall_skill", { skill, opts }),
 
   updateSkill: (skill: string) => invoke<InstallResult>("update_skill", { skill }),
 
-  scanIntake: () => invoke<IntakeCandidate[]>("scan_intake"),
-  listIntake: () => invoke<IntakeCandidate[]>("list_intake"),
+  scanIntake: () =>
+    isBrowserDemo() ? Promise.resolve(DEMO_INTAKE) : invoke<IntakeCandidate[]>("scan_intake"),
+  listIntake: () =>
+    isBrowserDemo() ? Promise.resolve(DEMO_INTAKE) : invoke<IntakeCandidate[]>("list_intake"),
   resolveIntake: (id: string, decision: AbsorbDecision) =>
     invoke<ResolveResult>("resolve_intake", { id, decision }),
 
   runAudit: (opts: AuditOptions) =>
-    invoke<HygieneAuditReport>("run_audit", { opts }),
+    isBrowserDemo()
+      ? Promise.resolve(DEMO_AUDIT)
+      : invoke<HygieneAuditReport>("run_audit", { opts }),
 
   archiveSkill: (skill: string) => invoke<ArchiveResult>("archive_skill", { skill }),
-  listArchived: () => invoke<ArchivedSkillMeta[]>("list_archived"),
+  listArchived: () =>
+    isBrowserDemo() ? Promise.resolve(DEMO_ARCHIVED) : invoke<ArchivedSkillMeta[]>("list_archived"),
   restoreSkill: (skill: string) => invoke<RestoreResult>("restore_skill", { skill }),
 
-  listTransactions: () => invoke<TransactionSummary[]>("list_transactions"),
+  listTransactions: () =>
+    isBrowserDemo()
+      ? Promise.resolve(DEMO_HISTORY)
+      : invoke<TransactionSummary[]>("list_transactions"),
   undoTransaction: (txId?: string) =>
     invoke<UndoResult>("undo_transaction", { txId: txId ?? null }),
   pruneBackups: (keepLast: number) =>
     invoke<number>("prune_backups", { keepLast }),
 
-  getAppSettings: () => invoke<AppSettings>("get_app_settings"),
+  getAppSettings: () =>
+    isBrowserDemo() ? Promise.resolve(demoSettings()) : invoke<AppSettings>("get_app_settings"),
   updateAppSettings: (settings: AppSettings) =>
-    invoke<AppSettings>("update_app_settings", { settings }),
+    isBrowserDemo()
+      ? Promise.resolve(settings)
+      : invoke<AppSettings>("update_app_settings", { settings }),
 
   onWatchEvent: (cb: (ev: WatchEvent) => void): Promise<UnlistenFn> =>
-    listen<WatchEvent>("skillloom://watch-event", (event) => cb(event.payload)),
+    isBrowserDemo()
+      ? Promise.resolve(() => {})
+      : listen<WatchEvent>("skillloom://watch-event", (event) => cb(event.payload)),
 
   onNavigate: (cb: (tab: string) => void): Promise<UnlistenFn> =>
-    listen<string>("skillloom://navigate", (event) => cb(event.payload)),
+    isBrowserDemo()
+      ? Promise.resolve(() => {})
+      : listen<string>("skillloom://navigate", (event) => cb(event.payload)),
 };

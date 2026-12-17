@@ -32,8 +32,23 @@ const DEFAULT_SETTINGS: AppSettings = {
   language: "en",
 };
 
+function initialTab(): NavTab {
+  if (typeof window === "undefined") return "matrix";
+  const param = new URLSearchParams(window.location.search).get("tab");
+  if (
+    param === "matrix" ||
+    param === "intake" ||
+    param === "hygiene" ||
+    param === "doctor" ||
+    param === "settings"
+  ) {
+    return param;
+  }
+  return "matrix";
+}
+
 export function App() {
-  const [tab, setTab] = useState<NavTab>("matrix");
+  const [tab, setTab] = useState<NavTab>(initialTab);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
