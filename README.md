@@ -1,64 +1,121 @@
+<div align="center">
+
 # SkillLoom
 
-**Weave scattered AI agent skills into one source of truth — auto-absorb new installs, eliminate duplicate copies, and prune stale skills to keep your agents sharp and your context lean.**
+**One Source of Truth for All Your AI Agent Skills.**
+
+Weave scattered `SKILL.md` directories across Claude Code, Codex, Cursor, Qoder, CodeBuddy, Pi, Kiro, and more into a single clean hub — auto-absorb rogue installs, eliminate duplicate drift, and prune stale skills to keep your agents sharp and your prompt context lean.
+
+**English** | [简体中文](./README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange.svg)](https://www.rust-lang.org/)
+[![Desktop: Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React-24C8DB.svg)](./apps/desktop)
+[![Agents: 14 Built-in](https://img.shields.io/badge/Agents-14%20Built--in%20%2B%20TOML-6366F1.svg)](#supported-agents-14-built-in--custom-toml)
 
-If you use multiple AI coding agents on the same machine — Claude Code, OpenAI Codex, Qoder, Cursor, CodeBuddy, WorkBuddy, Windsurf, Gemini CLI, Antigravity, Pi, Kiro, DeepSeek Harness — your `SKILL.md` folders quickly turn into a mess:
+[Why SkillLoom](#why-skillloom) · [Visual Tour](#visual-tour) · [How It Differs](#how-skillloom-compares) · [Architecture](#architecture) · [Supported Agents](#supported-agents-14-built-in--custom-toml) · [Quick Start](#quick-start) · [CLI Reference](#everyday-cli-commands)
 
-- **Silent version drift**: The same skill exists as 3–4 independent copies across `.claude/skills`, `.codex/skills`, `.qoder/skills`, and `.codebuddy/skills` — you edit one, the others go stale.
-- **Rogue installs break your setup**: Installing a skill inside Agent A drops it straight into Agent A's private directory instead of `~/.agents/skills`, recreating duplicates all over again.
-- **Hidden context token tax & routing noise**: Every loaded skill injects its description into every session's system prompt. Dozens of forgotten skills quietly burn thousands of tokens per turn and cause false skill triggers / hallucinations.
-- **Unsafe uninstalls**: Deleting a shared skill leaves broken symlinks in other agents — or orphaned hooks in `settings.json` and `AGENTS.md` that fail on every turn.
+<br />
 
-**SkillLoom** solves all of these with a single **~4 MB zero-dependency Rust binary** (and a lightweight Tauri 2 menubar app in Stage 2 sharing the exact same Rust core).
+<img src="./docs/screenshots/matrix.png" alt="SkillLoom Skill × Agent Matrix" width="100%" />
+
+</div>
 
 ---
 
-## Key Capabilities
+## What Is SkillLoom?
 
-1. **Auto-Absorb Guardian (`watch` & `absorb`)**
-   - Watches all installed agent `skills/` folders using native OS file events (macOS FSEvents / Linux inotify / Windows) with write-stability debouncing (`1500ms` default).
-   - Automatically classifies any newly dropped skill into **3 states**: `NewSkill`, `IdenticalDuplicate`, or `DriftConflict` (with full file-level unified diff).
-   - Supports **SafeNotify** (default: queue & notify for confirmation) and **AutoSafe** (auto-absorb new skills & dedup identical copies, while **always pausing on drift conflicts**).
-2. **Native-Hub Awareness (No Duplicate Context)**
-   - Understands which agents natively scan `~/.agents/skills` (`NativeHub` / `HubOnly`: Codex, Qoder, Antigravity, Pi, DeepSeek Harness) vs. which require per-skill symlinks (`DedicatedDir`: Claude Code, CodeBuddy, WorkBuddy, Cursor, Windsurf, Gemini CLI, OpenCode, Trae, Kiro).
-   - Never creates redundant shadowing links inside `NativeHub` agents — and detects existing shadows for cleanup.
-   - Supports `Copy` fallback mode with SHA-256 drift detection for environments where symlinks aren't supported.
-3. **Context Hygiene: Prompt Token Budget & Cold Archive (`audit`, `archive`, `restore`)**
-   - Estimates per-skill & per-agent startup prompt token costs (English + CJK aware).
-   - Fuses real agent usage logs (e.g., `~/.qoder/skill-usage.json`, `~/.codex/mention_usage.json`) with file activity to surface **stale** and **heavy** skills.
-   - **Cold-archive** unused skills (`skillloom archive <skill>`) to reclaim 100% of their prompt tokens immediately — restore anytime in one second (`skillloom restore <skill>`) with all previous agent symlinks intact.
-4. **Ref-Counted Safe Uninstall & Config Side-Effect Audit (`refs`, `detach`, `uninstall`)**
-   - Distinguishes `detach` (unbind one agent) from `uninstall` (refuses by default while other agents still reference the skill, preventing broken links).
-   - **Never deletes** self-developed source repos mounted from `~/dev/skills/`.
-   - Scans `AGENTS.md`, `CLAUDE.md`, `settings.json`, etc. to pinpoint residual `<!-- BEGIN skill -->` markers, hook commands, and hardcoded paths.
-5. **Dual-Source Workflow & Transactional Rollback (`sync`, `promote`, `undo`)**
-   - Keep self-developed skills in `~/dev/skills/` (Git-managed) mounted into `~/.agents/skills/` alongside third-party skills installed from Git / private repos / `owner/repo[@skill]` / `.skill` zip archives (with Zip Slip defense).
-   - Every mutating operation runs inside a durable JSON transaction journal with automatic backups — roll back any mistake cleanly with `skillloom undo`.
+**SkillLoom** is a lightweight, open-source **multi-agent skill manager & guardian** powered by a single shared Rust core — available both as a **~4 MB zero-dependency CLI** (`skillloom`) and a **native Tauri 2 desktop / menubar app** (with one-click **English / 中文** switching).
+
+Instead of copying the same skills into 5 different hidden folders and hoping they stay in sync, SkillLoom centralizes everything into `~/.agents/skills`, respects how each agent discovers skills natively, watches your filesystem in real time for rogue installs or updates, and audits how many prompt tokens your skills silently consume on every session.
+
+---
+
+## Why SkillLoom?
+
+If you use two or more AI coding agents on the same machine, your skill directories quickly degrade into chaos. Here is what SkillLoom solves out of the box:
+
+| The Problem | What Happens Without SkillLoom | How SkillLoom Solves It |
+|---|---|---|
+| **Silent Version Drift** | The same skill is copied into `.claude/skills`, `.cursor/skills`, `.qoder/skills`, and `.codebuddy/skills`. You fix a bug in one; the others stay stale. | **Single Source of Truth (`~/.agents/skills`)** with per-skill symlinks (or SHA-256 tracked `Copy` mode) and automatic cleanup of redundant `NativeHub` shadows. |
+| **Rogue Installs & In-Place Updates** | Installing a skill inside Agent A drops it straight into Agent A's private folder — recreating duplicates. Or an agent overwrites a skill in place. | **Real-Time Auto-Absorb Guardian** watches both agent folders *and* the Hub via native OS events (`FSEvents` / `inotify` / Win32), classifies changes (`NewSkill`, `IdenticalDuplicate`, `DriftConflict`), shows a unified diff, and propagates Hub updates to `Copy`-mode agents. |
+| **Hidden Prompt Token Tax & Hallucinations** | Every active skill injects its metadata into every session's system prompt. Dozens of forgotten skills quietly burn thousands of tokens per turn and trigger false skill matches. | **Context Hygiene & Cold Archive** calculates per-agent startup token budgets (English + CJK aware), fuses agent usage logs to flag `STALE` and `HEAVY` skills, and lets you cold-archive unused skills (reclaiming 100% of tokens) and restore them anytime with links intact. |
+| **Unsafe Uninstalls & Broken Hooks** | Deleting a shared skill leaves dangling symlinks in other agents, deletes your local Git source repo, or leaves dead hooks in `settings.json` / `AGENTS.md`. | **Ref-Counted Safe Uninstall & Undo Journal** separates `detach` from `uninstall`, refuses to delete referenced skills, never deletes `~/dev/skills/` repos, audits residual config hooks/markers, and records every change in a reversible `undo` journal. |
+
+---
+
+## Visual Tour
+
+### 1. Interactive Skill × Agent Matrix
+
+See every skill across every detected agent in one grid. Distinguish self-developed Git skills (`DEV` from `~/dev/skills/`) from third-party skills (`HUB`), toggle any skill on/off per agent with a click, inspect `Linked` / `Native` / `Copied` / `Override` states, and install new skills from Git, `owner/repo@skill`, local paths, or `.skill` archives.
+
+<img src="./docs/screenshots/matrix.png" alt="SkillLoom Skill × Agent Matrix" width="100%" />
+
+### 2. Auto-Absorb Intake Queue & Inline Diff Viewer
+
+Installed or modified a skill directly inside Claude Code, Cursor, or WorkBuddy? SkillLoom detects it automatically after write-stability debouncing, compares it against your Hub via SHA-256 tree hashing, and surfaces a file-by-file unified diff when drift occurs. Choose **Overwrite Hub**, **Keep Hub**, or **Mark Override** without losing work.
+
+<img src="./docs/screenshots/intake-diff.png" alt="SkillLoom Auto-Absorb Intake Queue with Unified Diff" width="100%" />
+
+### 3. Context Hygiene & Per-Agent Token Budget
+
+Stop paying a silent prompt tax on every turn. SkillLoom estimates startup token costs per agent, combines real usage signals (`~/.qoder/skill-usage.json`, `~/.codex/mention_usage.json`, and file activity) to highlight `STALE` and `HEAVY` skills, and lets you **Cold Archive** them in one click — reclaiming tokens immediately while keeping one-click **Restore** available forever.
+
+<img src="./docs/screenshots/hygiene.png" alt="SkillLoom Context Hygiene & Per-Agent Token Budget" width="100%" />
+
+### 4. SSOT Health Doctor & Reversible Undo Journal
+
+Audit your entire local skill graph for broken symlinks, duplicate copies, or `NativeHub` shadows. Preview every sync plan before touching disk (`Preview Sync`), apply fixes cleanly, and roll back any past sync, archive, or absorb transaction with one click (`Undo`).
+
+<img src="./docs/screenshots/doctor-history.png" alt="SkillLoom Doctor & Transaction History" width="100%" />
+
+---
+
+## How SkillLoom Compares
+
+| Capability | Manual Symlinks | One-Shot CLI Installers (`npx skills`) | **SkillLoom** |
+|---|:---:|:---:|:---:|
+| Unified `~/.agents/skills` SSOT + `~/dev/skills` dual-source | Manual | Partial | **Built-in** |
+| `NativeHub` awareness (zero duplicate context shadows) | No | Partial | **Built-in** |
+| Real-time watcher catching installs done *inside* individual agents | No | No | **Built-in (SafeNotify & AutoSafe)** |
+| File-level unified diff for drift conflicts | No | No | **Built-in (CLI + Desktop UI)** |
+| Per-agent prompt token budget & stale skill Cold Archive / Restore | No | No | **Built-in** |
+| Ref-counted safe uninstall + `AGENTS.md` / `settings.json` hook audit | No | No | **Built-in** |
+| Durable transaction journal & one-click `undo` rollback | No | No | **Built-in** |
+| Native Desktop / Menubar App + Zero-dependency CLI | No | CLI only | **Both (shared Rust core)** |
 
 ---
 
 ## Architecture
 
 ```text
-  Self-Developed Sources          Third-Party / Git / Zip / skills.sh
-   ~/dev/skills/<name> ──(link)──┐                 │
-                                 ▼                 ▼
-                        ┌─────────────────────────────────┐
-                        │  Unified Hub: ~/.agents/skills  │
-                        └───────────────┬─────────────────┘
-                                        │
-        ┌───────────────────────────────┴───────────────────────────────┐
-        ▼                                                               ▼
-  NativeHub / HubOnly (auto-discovered, zero shadows)       DedicatedDir (per-skill symlinks / copy)
-  • Codex   • Qoder   • Antigravity                         • Claude Code  • CodeBuddy  • WorkBuddy
-  • Pi      • DeepSeek Harness                              • Cursor       • Windsurf   • Gemini CLI
-                                                            • OpenCode     • Trae       • Kiro
+  Self-Developed Sources                Third-Party / Git / Zip / skills.sh
+   ~/dev/skills/<name> ──(symlink)──┐                   │
+                                    ▼                   ▼
+                           ┌──────────────────────────────────┐
+                           │   Unified Hub: ~/.agents/skills  │
+                           └────────────────┬─────────────────┘
+                                            │
+         ┌──────────────────────────────────┴──────────────────────────────────┐
+         ▼                                                                     ▼
+   NativeHub / HubOnly (auto-discovered, zero shadows)         DedicatedDir (per-skill symlink or Copy)
+   • OpenAI Codex   • Qoder   • Antigravity                    • Claude Code   • Cursor      • Windsurf
+   • Pi Agent       • DeepSeek Harness                         • CodeBuddy     • WorkBuddy   • Gemini CLI
+                                                               • OpenCode      • Trae        • Kiro
 
-  ▲ Background Watcher (FSEvents / inotify / Win32) watches agent dirs ──▶ Auto-Absorb back to Hub
+   ▲ Live Guardian (FSEvents / inotify / Win32)
+     • Scenario A: Watches agent dirs ──▶ Auto-Absorb new/drifted skills back into Hub
+     • Scenario B: Watches Hub & dev sources ──▶ Auto-propagates in-place updates to Copy-mode agents
 ```
+
+### Key Design Principles
+
+- **Native-Hub Awareness**: Agents like Codex, Qoder, Antigravity, Pi, and DeepSeek Harness already scan `~/.agents/skills` natively. SkillLoom never drops redundant shadow links into their private directories (and detects existing shadows for safe cleanup).
+- **Two-Way Update Compatibility**:
+  - **Scenario A**: An agent installs a brand-new copy or modified copy into its own `skills/` directory → SkillLoom catches it in the Intake Queue (`SafeNotify` by default, or `AutoSafe` to absorb safe new/identical skills automatically while always pausing on drift).
+  - **Scenario B**: An agent updates a symlinked skill in place (writing through the symlink straight into `~/.agents/skills/<skill>` or `~/dev/skills/<skill>`) → Symlinked agents see it instantly, and SkillLoom's Hub watcher automatically syncs `Copy`-mode agents so nothing falls behind.
+- **Safe by Default**: Every mutating operation writes a JSON transaction journal with backups under `~/.config/skillloom/backups/`, making `skillloom undo` reliable and instantaneous.
 
 ---
 
@@ -81,22 +138,22 @@ If you use multiple AI coding agents on the same machine — Claude Code, OpenAI
 | `kiro` | Kiro | `~/.kiro/skills` | `dedicated_dir` |
 | `deepseek-harness` | DeepSeek Harness (`dsh`) | `~/.dsh/skills` | `native_hub` |
 
-Add custom agents or override any built-in field in `~/.config/skillloom/agents.toml`:
+Need an internal or newly released agent? Add or override any agent in `~/.config/skillloom/agents.toml`:
 
 ```toml
 [[agents]]
 id = "my-internal-agent"
 display_name = "Internal Agent"
 home_dir = "~/.my-agent"
-discovery = "dedicated_dir"
-sync_mode = "symlink" # or "copy"
+discovery = "dedicated_dir" # or "native_hub" / "hub_only"
+sync_mode = "symlink"       # or "copy"
 ```
 
 ---
 
 ## Quick Start
 
-### Build from Source (Rust 1.85+)
+### 1. Install the CLI (Rust 1.85+)
 
 ```bash
 git clone git@github.com:blueelwang/skillloom.git
@@ -104,29 +161,37 @@ cd skillloom
 cargo install --path crates/cli
 ```
 
-### Desktop Menubar App (Tauri 2)
+### 2. Run or Package the Desktop App (Tauri 2 + React)
 
 ```bash
 pnpm --dir apps/desktop install
-pnpm --dir apps/desktop run tauri dev      # Run locally with live menubar tray
-pnpm --dir apps/desktop run tauri build    # Package native .app / .dmg / installer
+pnpm --dir apps/desktop run tauri dev      # Run locally with live menubar tray + watcher
+pnpm --dir apps/desktop run tauri build    # Build native .app / .dmg / installer
 ```
 
-### Everyday Commands
+> **UI-Only Preview Mode (No Tauri Backend Needed):** Contributors can preview the Desktop UI in any browser with sanitized mock data:
+> ```bash
+> pnpm --dir apps/desktop run dev
+> # Open http://localhost:1420/?demo=1 (supports &tab=matrix|intake|hygiene|doctor|settings&lang=en|zh)
+> ```
+
+---
+
+## Everyday CLI Commands
 
 ```bash
-# 1. Discover installed agents & inspect your current skill health
+# 1. Discover installed agents & inspect your skill health
 skillloom agents
 skillloom doctor
 skillloom status
 
-# 2. Audit prompt token budgets & stale skills across all agents
+# 2. Audit startup prompt token budgets & cold-archive stale skills
 skillloom audit
 skillloom archive <stale-skill>      # Reclaim 100% startup tokens immediately
-skillloom restore <stale-skill>      # Bring it back anytime with original links
+skillloom restore <stale-skill>      # Restore anytime with all original links intact
 
 # 3. Install from Git, private repo, skills.sh shorthand, local dir, or .skill archive
-skillloom install vercel-labs/agent-skills@find-skills --agents claude,codebuddy
+skillloom install vercel-labs/agent-skills@find-skills --agents claude,cursor
 skillloom install ~/dev/skills/git-workflow --link-dev --agents claude,codebuddy
 skillloom install ./dist/my-skill.skill --agents claude
 
@@ -137,7 +202,7 @@ skillloom uninstall my-skill --detach-all
 
 # 5. Catch skills installed inside individual agents
 skillloom absorb scan
-skillloom absorb apply claude/new-skill --action absorb --also-link codebuddy
+skillloom absorb apply claude/new-skill --action absorb --also-link cursor
 skillloom watch                      # SafeNotify real-time watcher
 skillloom watch --auto               # AutoSafe (auto-absorbs new/dup, pauses on drift)
 
@@ -149,7 +214,7 @@ skillloom history
 skillloom undo
 ```
 
-> Every command supports `--json` for scripting, CI pipelines, and agent automation (`watch --json` streams NDJSON events).
+> Every CLI command supports `--json` for scripting, CI pipelines, and agent automation (`watch --json` streams NDJSON events).
 
 ### Example Output: `skillloom audit`
 
@@ -168,46 +233,40 @@ claude                14            ~2097       2           ~346
 
 ## Workspace Layout
 
-SkillLoom is built as a modular Rust Cargo workspace so the CLI and the upcoming Tauri desktop app share 100% of the core logic:
+SkillLoom is organized as a modular Rust Cargo workspace + Tauri 2 desktop frontend so the CLI and Desktop App share **100% of the core engine**:
 
 ```text
-crates/
-├── agent-registry/      # 14 built-in agent adapters + TOML overrides + filesystem detection
-├── ssot-engine/         # Declarative manifest, SHA-256 tree hash, unified diff, journal/undo, doctor/status/sync
-├── package-lifecycle/   # Multi-source installer, Zip Slip defense, git ls-remote updates, ref-counted uninstall, side-effect audit
-├── auto-absorb/         # Native OS file watcher (notify), write debounce, 3-way intake & resolution
-├── context-hygiene/     # Prompt token budget estimator, agent usage parsers, cold archive & restore
-└── cli/                 # Standalone `skillloom` single binary
+skillloom/
+├── crates/
+│   ├── agent-registry/      # 14 built-in agent adapters + TOML overrides + filesystem detection
+│   ├── ssot-engine/         # Manifest, SHA-256 tree hash, unified diff, journal/undo, doctor/status/sync
+│   ├── package-lifecycle/   # Multi-source installer, Zip Slip defense, git updates, ref-counted uninstall, side-effect audit
+│   ├── auto-absorb/         # Native OS watcher (notify), debounce, 3-way intake, Scenario A & B propagation
+│   ├── context-hygiene/     # Prompt token budget estimator, agent usage parsers, cold archive & restore
+│   └── cli/                 # Standalone `skillloom` single binary
+├── apps/
+│   └── desktop/             # Tauri 2 + React 19 + TypeScript + Tailwind CSS v4 menubar/desktop app (EN / 中文)
+└── docs/
+    └── screenshots/         # High-DPI screenshots used in documentation
 ```
 
 ---
 
-## Roadmap
-
-- [x] **Stage 1 (MVP Core + CLI)**
-  - [x] `agent-registry` (14 built-in agents + extensible TOML)
-  - [x] `ssot-engine` (SSOT manifest, symlink/copy sync, diff, doctor, status, transactional undo)
-  - [x] `package-lifecycle` (Git / `skills.sh` / local / `.skill` zip install, updates, safe ref-counted uninstall, config side-effect audit)
-  - [x] `auto-absorb` (real-time OS watcher, debounce, 3-way intake classification, SafeNotify & AutoSafe)
-  - [x] `context-hygiene` (prompt token budget audit, stale detection, cold archive & restore)
-  - [x] `cli` (single zero-dependency binary + `--json`)
-- [x] **Stage 2 (Desktop Menubar / Tray App — Tauri 2 + React/TS)**
-  - [x] Background resident tray watcher with native OS notifications for one-click absorb
-  - [x] Visual Skill × Agent toggle matrix
-  - [x] Inline drift conflict Diff viewer
-  - [x] Token budget dashboard & one-click stale skill archiver
-  - [x] Transaction history & one-click rollback UI
-  - [x] Built-in one-click EN / 中文 interface switcher
-
----
-
-## Development
+## Development & Verification
 
 ```bash
+# Rust workspace checks
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
+
+# Desktop frontend checks
+pnpm --dir apps/desktop run typecheck
+pnpm --dir apps/desktop run test
+pnpm --dir apps/desktop run build
 ```
+
+---
 
 ## License
 
