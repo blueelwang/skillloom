@@ -113,6 +113,8 @@ pub fn run() {
             commands::pick_dev_root_folder,
             commands::add_dev_root,
             commands::remove_dev_root,
+            commands::mount_dev_to_hub,
+            commands::unmount_dev_from_hub,
             commands::get_app_settings,
             commands::update_app_settings,
         ])

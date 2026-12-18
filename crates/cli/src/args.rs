@@ -232,6 +232,16 @@ pub enum DevSubcommand {
         #[arg(long, required = true, value_delimiter = ',')]
         agents: Vec<String>,
     },
+    /// Mount a dev skill into ~/.agents/skills/ (Hub) so Hub-only agents (e.g. Antigravity) load it.
+    Mount {
+        /// Dev skill directory name.
+        skill: String,
+    },
+    /// Unmount a dev skill from ~/.agents/skills/ (Hub) back to direct-link mode (preserves source).
+    Unmount {
+        /// Dev skill directory name.
+        skill: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]

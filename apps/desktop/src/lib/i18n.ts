@@ -103,7 +103,10 @@ export const MESSAGES = {
     diffIdentical: "Directories are identical.",
     diffChangedFiles: "changed file(s)",
     badgeDevDirect: "dev · direct",
-    hubOnlyTooltip: "Hub-only agent only reads ~/.agents/skills (direct dev skills stay isolated)",
+    hubOnlyTooltip: "Click to mount into ~/.agents/skills/ (enables Antigravity & NativeHub agents)",
+    hubOnlyUnmountTooltip: "Mounted in ~/.agents/skills/ — click to unmount back to direct-link mode",
+    btnMountToHub: "Mount to Hub (~/.agents/skills/)",
+    btnUnmountFromHub: "Unmount from Hub (Direct Only)",
     devRootsTitle: "Custom Dev Skills Folders (Direct-Link Mode)",
     devRootsDesc:
       "Skills in these folders are symlinked directly to selected coding agents without mounting into ~/.agents/skills/, preventing other agents from auto-loading them.",
@@ -218,7 +221,10 @@ export const MESSAGES = {
     diffIdentical: "两个目录内容完全一致。",
     diffChangedFiles: "个文件有差异",
     badgeDevDirect: "自研 · 直链",
-    hubOnlyTooltip: "该 Agent 仅读取 ~/.agents/skills（直链自研技能不会自动加载）",
+    hubOnlyTooltip: "点击挂载到 ~/.agents/skills/（将对 Antigravity 及原生 Hub Agent 生效）",
+    hubOnlyUnmountTooltip: "已挂载到 ~/.agents/skills/ — 点击取消 Hub 挂载，切回直链模式",
+    btnMountToHub: "挂载到 Hub (~/.agents/skills/)",
+    btnUnmountFromHub: "从 Hub 卸载（仅直链）",
     devRootsTitle: "自定义自研 Skill 文件夹（直链模式）",
     devRootsDesc:
       "这些文件夹中的自研 Skill 会直接软链到你选中的具体 Coding Agent，不会链接到 ~/.agents/skills/，防止其他 Agent 默认自动加载。",

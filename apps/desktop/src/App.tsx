@@ -351,6 +351,20 @@ export function App() {
             return `Uninstalled ${skill}`;
           })
         }
+        onMountDevToHub={(skill) =>
+          runAction(async () => {
+            await api.mountDevToHub(skill);
+            setSelectedRow(null);
+            return `Mounted ${skill} to ~/.agents/skills/`;
+          })
+        }
+        onUnmountDevFromHub={(skill) =>
+          runAction(async () => {
+            await api.unmountDevFromHub(skill);
+            setSelectedRow(null);
+            return `Unmounted ${skill} from ~/.agents/skills/ (direct-link mode)`;
+          })
+        }
       />
 
       <InstallModal

@@ -66,14 +66,39 @@ export function MatrixView({
     const state: CellState = row.cells[agentId] ?? "absent";
     const info = agentMap.get(agentId);
     const isDedicated = info?.spec.discovery === "dedicated_dir";
+    const isHubOnly = info?.spec.discovery === "hub_only";
     const hasSkillsDir = info?.spec.skills_dir != null;
     const isDirectDev = Boolean(row.direct_dev);
+    const isDevSkill = row.source === "dev";
+
+    // HubOnly agent (e.g. Antigravity) on a dev skill: clicking toggles Hub mount <-> direct-link mode!
+    if (isHubOnly && isDevSkill && (state === "native" || state === "absent")) {
+      const mounted = state === "native";
+      return (
+        <button
+          type="button"
+          disabled={busy}
+          title={mounted ? t(lang, "hubOnlyUnmountTooltip") : t(lang, "hubOnlyTooltip")}
+          onClick={(e) => {
+            e.stopPropagation();
+            void onToggleCell(agentId, row.skill, !mounted);
+          }}
+          className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+            mounted
+              ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30"
+              : "bg-slate-50 text-slate-400 ring-1 ring-slate-200 hover:bg-slate-100 hover:text-slate-600 dark:bg-slate-900 dark:text-slate-500 dark:ring-slate-800"
+          }`}
+        >
+          {mounted ? t(lang, "stateNative") : t(lang, "stateAbsent")}
+        </button>
+      );
+    }
 
     if (state === "native") {
       return (
         <span
           title={t(lang, "nativeTooltip")}
-          className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+          className="inline-flex whitespace-nowrap rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300"
         >
           {t(lang, "stateNative")}
         </span>
@@ -257,7 +282,7 @@ export function MatrixView({
                   <td className="px-3 py-2.5">
                     <span
                       title={row.dev_path ?? undefined}
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                      className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
                         row.direct_dev
                           ? "bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300"
                           : row.source === "dev"

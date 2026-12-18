@@ -526,6 +526,38 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
                 }
                 Ok(ExitCode::SUCCESS)
             }
+            DevSubcommand::Mount { skill } => {
+                let sname = SkillName::new(skill).map_err(|e| e.to_string())?;
+                let tx = engine
+                    .mount_dev_skill_to_hub(&sname)
+                    .map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&tx)?;
+                } else {
+                    println!(
+                        "Mounted dev skill '{sname}' into ~/.agents/skills/ (tx: {})",
+                        tx.id
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            DevSubcommand::Unmount { skill } => {
+                let sname = SkillName::new(skill).map_err(|e| e.to_string())?;
+                let tx = engine
+                    .unmount_dev_skill_from_hub(&sname)
+                    .map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&tx)?;
+                } else if let Some(rec) = tx {
+                    println!(
+                        "Unmounted dev skill '{sname}' from ~/.agents/skills/ back to direct-link mode (tx: {})",
+                        rec.id
+                    );
+                } else {
+                    println!("'{sname}' was not mounted in ~/.agents/skills/.");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
         },
     }
 }

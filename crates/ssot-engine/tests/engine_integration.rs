@@ -490,4 +490,53 @@ fn custom_dev_root_direct_links_to_specific_agents_without_touching_hub() {
 
     engine.undo(None).unwrap_or_else(|e| panic!("{e}"));
     assert!(codex_link.is_symlink());
+
+    // 7. Mount direct dev skill to Hub (~/.agents/skills/) -> Antigravity becomes Native,
+    //    redundant codex direct link is cleaned, claude repointed to hub, doctor stays healthy.
+    engine
+        .mount_dev_skill_to_hub(&skill)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let hub_link = home.join(".agents/skills/private-dev-skill");
+    assert!(hub_link.is_symlink());
+    assert!(codex_link.symlink_metadata().is_err());
+    assert_eq!(
+        fs::read_link(&claude_link).unwrap_or_else(|e| panic!("{e}")),
+        hub_link
+    );
+    let matrix_mounted = engine.status().unwrap_or_else(|e| panic!("{e}"));
+    let row_m = matrix_mounted
+        .rows
+        .iter()
+        .find(|r| r.skill == skill)
+        .unwrap_or_else(|| panic!("row missing"));
+    assert!(!row_m.direct_dev);
+    assert_eq!(row_m.cells.get(&agy), Some(&CellState::Native));
+    assert_eq!(row_m.cells.get(&claude), Some(&CellState::Linked));
+    let doc_m = engine.doctor().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(doc_m.error_count, 0, "errors: {:?}", doc_m.diagnostics);
+    assert_eq!(doc_m.warning_count, 0, "warnings: {:?}", doc_m.diagnostics);
+
+    // 8. Unmount back to direct mode -> hub link removed, claude repointed directly to dev source,
+    //    source code preserved, Antigravity returns to Absent, doctor stays healthy.
+    engine
+        .unmount_dev_skill_from_hub(&skill)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(hub_link.symlink_metadata().is_err());
+    assert!(skill_dir.join("SKILL.md").exists());
+    assert_eq!(
+        fs::read_link(&claude_link).unwrap_or_else(|e| panic!("{e}")),
+        skill_dir
+    );
+    let matrix_unmounted = engine.status().unwrap_or_else(|e| panic!("{e}"));
+    let row_u = matrix_unmounted
+        .rows
+        .iter()
+        .find(|r| r.skill == skill)
+        .unwrap_or_else(|| panic!("row missing"));
+    assert!(row_u.direct_dev);
+    assert_eq!(row_u.cells.get(&agy), Some(&CellState::Absent));
+    assert_eq!(row_u.cells.get(&claude), Some(&CellState::Linked));
+    let doc_u = engine.doctor().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(doc_u.error_count, 0, "errors: {:?}", doc_u.diagnostics);
+    assert_eq!(doc_u.warning_count, 0, "warnings: {:?}", doc_u.diagnostics);
 }

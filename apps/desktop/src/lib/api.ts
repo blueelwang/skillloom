@@ -123,6 +123,10 @@ export const api = {
     isBrowserDemo() ? Promise.resolve([path]) : invoke<string[]>("add_dev_root", { path }),
   removeDevRoot: (path: string) =>
     isBrowserDemo() ? Promise.resolve([]) : invoke<string[]>("remove_dev_root", { path }),
+  mountDevToHub: (skill: string) =>
+    invoke<string | null>("mount_dev_to_hub", { skill }),
+  unmountDevFromHub: (skill: string) =>
+    invoke<string | null>("unmount_dev_from_hub", { skill }),
 
   getAppSettings: () =>
     isBrowserDemo() ? Promise.resolve(demoSettings()) : invoke<AppSettings>("get_app_settings"),

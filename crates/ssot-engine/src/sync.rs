@@ -641,3 +641,178 @@ pub fn unlink_dev_skill(
         Ok(Some(tx.commit()?))
     }
 }
+
+/// Mount a direct dev skill into `~/.agents/skills/` (Hub) so `HubOnly` agents (like Antigravity)
+/// and `NativeHub` agents can read it natively.
+///
+/// Inside the same reversible transaction:
+/// - Creates symlink `<hub_dir>/<skill>` -> `<dev_path>` and records it in `manifest.dev_sources`.
+/// - Removes any redundant direct symlinks inside `NativeHub` agents (avoiding `NativeHubShadow`).
+/// - Repoints existing `DedicatedDir` symlinks from `<dev_path>` to `<hub_dir>/<skill>`.
+pub fn mount_dev_skill_to_hub(
+    registry: &AgentRegistry,
+    manifest_path: &Path,
+    manifest: &Manifest,
+    journal: &JournalStore,
+    skill: &SkillName,
+) -> Result<TransactionRecord, EngineError> {
+    let hub_dir = registry.hub_dir();
+    let hub_link = hub_dir.join(skill.as_str());
+
+    let dev_path = resolve_direct_dev_skill(manifest, hub_dir, skill)
+        .or_else(|| manifest.dev_sources.get(skill).cloned())
+        .ok_or_else(|| EngineError::SkillNotFound {
+            skill: skill.to_string(),
+            path: manifest
+                .dev_roots
+                .first()
+                .map(|r| r.join(skill.as_str()))
+                .unwrap_or_else(|| PathBuf::from(skill.as_str())),
+        })?;
+
+    let mut updated_manifest = manifest.clone();
+    let mut tx = journal.begin(format!("mount dev skill {skill} to hub"));
+
+    // 1. Mount into hub_dir
+    match std::fs::symlink_metadata(&hub_link) {
+        Err(_) => tx.create_symlink(&hub_link, &dev_path)?,
+        Ok(m) if m.file_type().is_symlink() => {
+            if !link_matches_expected(&hub_link, &dev_path)? {
+                tx.replace_symlink(&hub_link, &dev_path)?;
+            }
+        }
+        Ok(m) if m.is_dir() => {
+            tx.backup_dir(&hub_link, "hub")?;
+            tx.create_symlink(&hub_link, &dev_path)?;
+        }
+        Ok(_) => {}
+    }
+
+    updated_manifest
+        .dev_sources
+        .insert(skill.clone(), dev_path.clone());
+    if let Some(parent) = dev_path.parent() {
+        let parent_buf = parent.to_path_buf();
+        if !updated_manifest.dev_roots.contains(&parent_buf) {
+            updated_manifest.dev_roots.push(parent_buf);
+        }
+    }
+
+    // 2. Clean redundant direct links on NativeHub agents & repoint DedicatedDir links to Hub
+    for spec in active_agents(registry, &updated_manifest) {
+        let Some(skills_dir) = &spec.skills_dir else {
+            continue;
+        };
+        let entry = skills_dir.join(skill.as_str());
+        match spec.discovery {
+            DiscoveryMode::NativeHub => {
+                if let Ok(meta) = std::fs::symlink_metadata(&entry)
+                    && meta.file_type().is_symlink()
+                {
+                    tx.remove_symlink(&entry)?;
+                }
+                if let Some(policy) = updated_manifest.targets.get_mut(&spec.id) {
+                    policy.skills.remove(skill);
+                }
+            }
+            DiscoveryMode::DedicatedDir => {
+                if let Ok(meta) = std::fs::symlink_metadata(&entry)
+                    && meta.file_type().is_symlink()
+                    && !link_matches_expected(&entry, &hub_link)?
+                {
+                    tx.replace_symlink(&entry, &hub_link)?;
+                }
+            }
+            DiscoveryMode::HubOnly => {}
+        }
+    }
+
+    let serialized = toml::to_string_pretty(&updated_manifest).map_err(|source| {
+        EngineError::ManifestSerialize {
+            path: manifest_path.to_path_buf(),
+            source,
+        }
+    })?;
+    tx.write_manifest(manifest_path, &serialized)?;
+    tx.commit()
+}
+
+/// Unmount a dev skill from `~/.agents/skills/` (Hub) back to direct-link mode without deleting
+/// the developer's source directory.
+///
+/// Inside the same reversible transaction:
+/// - Removes the Hub symlink `<hub_dir>/<skill>` and removes `skill` from `manifest.dev_sources`.
+/// - Ensures the dev skill's parent directory is registered in `manifest.dev_roots`.
+/// - Repoints existing `DedicatedDir` symlinks directly to `<dev_path>` so they keep working.
+pub fn unmount_dev_skill_from_hub(
+    registry: &AgentRegistry,
+    manifest_path: &Path,
+    manifest: &Manifest,
+    journal: &JournalStore,
+    skill: &SkillName,
+) -> Result<Option<TransactionRecord>, EngineError> {
+    let hub_dir = registry.hub_dir();
+    let hub_link = hub_dir.join(skill.as_str());
+
+    let Some(dev_path) = crate::skill::resolve_dev_source_path(manifest, hub_dir, skill) else {
+        return Err(EngineError::SkillNotFound {
+            skill: skill.to_string(),
+            path: hub_link,
+        });
+    };
+
+    let mut updated_manifest = manifest.clone();
+    let mut tx = journal.begin(format!("unmount dev skill {skill} from hub"));
+    let mut manifest_changed = false;
+
+    // 1. Repoint DedicatedDir symlinks directly to dev_path BEFORE removing hub symlink
+    for spec in active_agents(registry, &updated_manifest) {
+        if spec.discovery != DiscoveryMode::DedicatedDir {
+            continue;
+        }
+        let Some(skills_dir) = &spec.skills_dir else {
+            continue;
+        };
+        let entry = skills_dir.join(skill.as_str());
+        if let Ok(meta) = std::fs::symlink_metadata(&entry)
+            && meta.file_type().is_symlink()
+            && !link_matches_expected(&entry, &dev_path)?
+        {
+            tx.replace_symlink(&entry, &dev_path)?;
+        }
+    }
+
+    // 2. Remove hub symlink (never touch dev_path!)
+    if let Ok(meta) = std::fs::symlink_metadata(&hub_link)
+        && meta.file_type().is_symlink()
+    {
+        tx.remove_symlink(&hub_link)?;
+    }
+
+    if updated_manifest.dev_sources.remove(skill).is_some() {
+        manifest_changed = true;
+    }
+    if let Some(parent) = dev_path.parent() {
+        let parent_buf = parent.to_path_buf();
+        if !updated_manifest.dev_roots.contains(&parent_buf) {
+            updated_manifest.dev_roots.push(parent_buf);
+            manifest_changed = true;
+        }
+    }
+
+    if manifest_changed {
+        let serialized = toml::to_string_pretty(&updated_manifest).map_err(|source| {
+            EngineError::ManifestSerialize {
+                path: manifest_path.to_path_buf(),
+                source,
+            }
+        })?;
+        tx.write_manifest(manifest_path, &serialized)?;
+    }
+
+    if tx.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(tx.commit()?))
+    }
+}

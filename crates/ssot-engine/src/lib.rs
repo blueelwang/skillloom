@@ -222,4 +222,34 @@ impl SsotEngine {
             agents,
         )
     }
+
+    /// Mount a dev skill into `~/.agents/skills/` (Hub) so Hub-only / NativeHub agents load it.
+    pub fn mount_dev_skill_to_hub(
+        &self,
+        skill: &SkillName,
+    ) -> Result<TransactionRecord, EngineError> {
+        let m = self.load_manifest()?;
+        sync::mount_dev_skill_to_hub(
+            &self.registry,
+            &self.manifest_path,
+            &m,
+            &self.journal,
+            skill,
+        )
+    }
+
+    /// Unmount a dev skill from `~/.agents/skills/` (Hub) back to direct-link mode.
+    pub fn unmount_dev_skill_from_hub(
+        &self,
+        skill: &SkillName,
+    ) -> Result<Option<TransactionRecord>, EngineError> {
+        let m = self.load_manifest()?;
+        sync::unmount_dev_skill_from_hub(
+            &self.registry,
+            &self.manifest_path,
+            &m,
+            &self.journal,
+            skill,
+        )
+    }
 }

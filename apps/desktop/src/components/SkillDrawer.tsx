@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Archive, RefreshCw, Trash2, X } from "lucide-react";
+import { Archive, Link2, RefreshCw, Trash2, Unlink, X } from "lucide-react";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
 import type { SkillMatrixRow, SkillReferences, UiLanguage } from "../lib/types";
@@ -12,6 +12,8 @@ interface SkillDrawerProps {
   onArchive: (skill: string) => Promise<void>;
   onUpdate: (skill: string) => Promise<void>;
   onUninstall: (skill: string) => Promise<void>;
+  onMountDevToHub: (skill: string) => Promise<void>;
+  onUnmountDevFromHub: (skill: string) => Promise<void>;
 }
 
 export function SkillDrawer({
@@ -22,6 +24,8 @@ export function SkillDrawer({
   onArchive,
   onUpdate,
   onUninstall,
+  onMountDevToHub,
+  onUnmountDevFromHub,
 }: SkillDrawerProps) {
   const [refs, setRefs] = useState<SkillReferences | null>(null);
   const [loading, setLoading] = useState(false);
@@ -156,8 +160,31 @@ export function SkillDrawer({
         ) : null}
       </div>
 
-      {!row.direct_dev && (
+      {row.direct_dev ? (
         <div className="flex flex-wrap gap-2 border-t border-slate-200 p-4 dark:border-slate-800">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void onMountDevToHub(row.skill)}
+            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <Link2 className="h-3.5 w-3.5" />
+            {t(lang, "btnMountToHub")}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2 border-t border-slate-200 p-4 dark:border-slate-800">
+          {row.source === "dev" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onUnmountDevFromHub(row.skill)}
+              className="flex items-center gap-1.5 rounded-lg border border-violet-200 px-3 py-1.5 text-xs font-medium text-violet-700 hover:bg-violet-50 disabled:opacity-50 dark:border-violet-500/40 dark:text-violet-300 dark:hover:bg-violet-500/15"
+            >
+              <Unlink className="h-3.5 w-3.5" />
+              {t(lang, "btnUnmountFromHub")}
+            </button>
+          )}
         {row.source === "hub" && (
           <button
             type="button"

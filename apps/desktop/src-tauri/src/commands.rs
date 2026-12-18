@@ -17,7 +17,7 @@ use skillloom_package_lifecycle::{
 use skillloom_ssot_engine::{
     DirDiff, DoctorReport, PromoteDestination, SkillMatrix, SkillName, SsotEngine, SyncOptions,
     SyncPlan, SyncResult, TransactionRecord, TransactionSummary, UndoResult,
-    resolve_direct_dev_skill,
+    resolve_dev_source_path, resolve_direct_dev_skill,
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
@@ -60,6 +60,26 @@ pub fn toggle_agent_skill_core(
         resolve_direct_dev_skill(&manifest, engine.registry().hub_dir(), skill).is_some();
 
     if is_direct_dev {
+        // Clicking a HubOnly agent (e.g. Antigravity) on a direct dev skill mounts it into Hub.
+        if spec.discovery == DiscoveryMode::HubOnly {
+            if !enabled {
+                return Ok(ToggleResult {
+                    agent: agent_id.clone(),
+                    skill: skill.clone(),
+                    enabled: false,
+                    tx_id: None,
+                });
+            }
+            let rec = engine
+                .mount_dev_skill_to_hub(skill)
+                .map_err(|e| e.to_string())?;
+            return Ok(ToggleResult {
+                agent: agent_id.clone(),
+                skill: skill.clone(),
+                enabled: true,
+                tx_id: Some(rec.id),
+            });
+        }
         if spec.skills_dir.is_none() {
             return Err(format!(
                 "agent '{agent_id}' is Hub-only and has no dedicated skills directory"
@@ -84,6 +104,23 @@ pub fn toggle_agent_skill_core(
             skill: skill.clone(),
             enabled: true,
             tx_id: Some(rec.id),
+        });
+    }
+
+    // Clicking a HubOnly agent (e.g. Antigravity) to disable a Hub-mounted dev skill
+    // unmounts it from ~/.agents/skills/ back to direct-link mode (preserving source code).
+    if spec.discovery == DiscoveryMode::HubOnly
+        && !enabled
+        && resolve_dev_source_path(&manifest, engine.registry().hub_dir(), skill).is_some()
+    {
+        let tx = engine
+            .unmount_dev_skill_from_hub(skill)
+            .map_err(|e| e.to_string())?;
+        return Ok(ToggleResult {
+            agent: agent_id.clone(),
+            skill: skill.clone(),
+            enabled: false,
+            tx_id: tx.map(|r| r.id),
         });
     }
 
@@ -458,6 +495,24 @@ pub fn remove_dev_root(path: String) -> Result<Vec<String>, String> {
     }
     let roots = engine.list_dev_roots().map_err(|e| e.to_string())?;
     Ok(roots.into_iter().map(|p| p.display().to_string()).collect())
+}
+
+#[tauri::command]
+pub fn mount_dev_to_hub(skill: String) -> Result<Option<String>, String> {
+    let sname = SkillName::new(skill).map_err(|e| e.to_string())?;
+    let rec = build_engine()?
+        .mount_dev_skill_to_hub(&sname)
+        .map_err(|e| e.to_string())?;
+    Ok(Some(rec.id))
+}
+
+#[tauri::command]
+pub fn unmount_dev_from_hub(skill: String) -> Result<Option<String>, String> {
+    let sname = SkillName::new(skill).map_err(|e| e.to_string())?;
+    let rec = build_engine()?
+        .unmount_dev_skill_from_hub(&sname)
+        .map_err(|e| e.to_string())?;
+    Ok(rec.map(|r| r.id))
 }
 
 #[tauri::command]
