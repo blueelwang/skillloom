@@ -19,12 +19,14 @@ interface InstallModalProps {
 }
 
 function shouldAutoSearch(raw: string): boolean {
-  const s = raw.trim();
+  const s = raw.trim().replace(/^["']|["']$/g, "");
   if (s.length < 2) return false;
   if (
     s.startsWith("/") ||
     s.startsWith("~") ||
     s.startsWith(".") ||
+    s.startsWith("\\\\") ||
+    /^[A-Za-z]:[\\/]/.test(s) ||
     s.startsWith("http://") ||
     s.startsWith("https://") ||
     s.startsWith("git@") ||
@@ -35,7 +37,7 @@ function shouldAutoSearch(raw: string): boolean {
     return false;
   }
   // Already an explicit owner/repo or owner/repo@skill specifier
-  if (s.includes("/")) return false;
+  if (s.includes("/") || s.includes("\\")) return false;
   return true;
 }
 

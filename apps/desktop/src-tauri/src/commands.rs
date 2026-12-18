@@ -20,6 +20,7 @@ use skillloom_ssot_engine::{
     resolve_direct_dev_skill,
 };
 use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::settings::{AppSettings, save_settings};
 use crate::state::AppState;
@@ -366,6 +367,44 @@ pub fn prune_backups(keep_last: usize) -> Result<usize, String> {
         .map_err(|e| e.to_string())
 }
 
+fn strip_surrounding_quotes(raw: &str) -> &str {
+    let mut s = raw.trim();
+    loop {
+        if s.len() >= 2
+            && ((s.starts_with('"') && s.ends_with('"'))
+                || (s.starts_with('\'') && s.ends_with('\'')))
+        {
+            s = s[1..s.len() - 1].trim();
+        } else {
+            break;
+        }
+    }
+    s
+}
+
+/// Strip Windows extended-length verbatim prefix (`\\?\C:\...` or `\\?\UNC\...`)
+/// produced by `std::fs::canonicalize` so paths stay clean and portable in `manifest.toml` and UI.
+fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        return PathBuf::from(stripped);
+    }
+    path
+}
+
+fn normalize_dev_root_path(raw: &str, env: &dyn EnvProvider) -> Result<PathBuf, String> {
+    let cleaned = strip_surrounding_quotes(raw);
+    if cleaned.is_empty() {
+        return Err("dev skills folder path cannot be empty".to_string());
+    }
+    let expanded = expand_tilde(cleaned, env).map_err(|e| e.to_string())?;
+    let resolved = std::fs::canonicalize(&expanded).unwrap_or(expanded);
+    Ok(strip_windows_verbatim_prefix(resolved))
+}
+
 #[tauri::command]
 pub fn get_dev_roots() -> Result<Vec<String>, String> {
     let roots = build_engine()?
@@ -375,13 +414,30 @@ pub fn get_dev_roots() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+pub async fn pick_dev_root_folder(app: AppHandle) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = tx.send(folder);
+    });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(file_path) = picked else {
+        return Ok(None);
+    };
+    let path = file_path
+        .into_path()
+        .map_err(|e| format!("selected folder is not a local filesystem path: {e}"))?;
+    let cleaned = strip_windows_verbatim_prefix(path);
+    Ok(Some(cleaned.display().to_string()))
+}
+
+#[tauri::command]
 pub fn add_dev_root(path: String) -> Result<Vec<String>, String> {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return Err("dev skills folder path cannot be empty".to_string());
+    let resolved = normalize_dev_root_path(&path, &SystemEnv)?;
+    if !resolved.is_dir() {
+        return Err(format!("folder does not exist: {}", resolved.display()));
     }
-    let expanded = expand_tilde(trimmed, &SystemEnv).map_err(|e| e.to_string())?;
-    let resolved = std::fs::canonicalize(&expanded).unwrap_or(expanded);
     let roots = build_engine()?
         .add_dev_root(resolved)
         .map_err(|e| e.to_string())?;
@@ -390,15 +446,17 @@ pub fn add_dev_root(path: String) -> Result<Vec<String>, String> {
 
 #[tauri::command]
 pub fn remove_dev_root(path: String) -> Result<Vec<String>, String> {
-    let trimmed = path.trim();
     let engine = build_engine()?;
-    let expanded = expand_tilde(trimmed, &SystemEnv).map_err(|e| e.to_string())?;
-    let resolved = std::fs::canonicalize(&expanded).unwrap_or_else(|_| expanded.clone());
-    // Remove either exact string or canonicalized path
+    let trimmed = strip_surrounding_quotes(&path);
+    let _ = engine.remove_dev_root(std::path::Path::new(path.trim()));
     let _ = engine.remove_dev_root(std::path::Path::new(trimmed));
-    let roots = engine
-        .remove_dev_root(&resolved)
-        .map_err(|e| e.to_string())?;
+    if let Ok(resolved) = normalize_dev_root_path(&path, &SystemEnv) {
+        let roots = engine
+            .remove_dev_root(&resolved)
+            .map_err(|e| e.to_string())?;
+        return Ok(roots.into_iter().map(|p| p.display().to_string()).collect());
+    }
+    let roots = engine.list_dev_roots().map_err(|e| e.to_string())?;
     Ok(roots.into_iter().map(|p| p.display().to_string()).collect())
 }
 
@@ -523,5 +581,21 @@ mod tests {
                 .is_err()
         );
         assert!(dev_skill.join("SKILL.md").exists());
+    }
+
+    #[test]
+    fn normalizes_windows_quoted_and_verbatim_paths() {
+        assert_eq!(
+            strip_surrounding_quotes(r#"  "C:\Users\alice\dev\skills"  "#),
+            r"C:\Users\alice\dev\skills"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"\\?\C:\Users\alice\dev\skills")),
+            PathBuf::from(r"C:\Users\alice\dev\skills")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(PathBuf::from(r"\\?\UNC\server\share\skills")),
+            PathBuf::from(r"\\server\share\skills")
+        );
     }
 }

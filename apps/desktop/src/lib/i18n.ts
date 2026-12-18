@@ -108,6 +108,7 @@ export const MESSAGES = {
     devRootsDesc:
       "Skills in these folders are symlinked directly to selected coding agents without mounting into ~/.agents/skills/, preventing other agents from auto-loading them.",
     devRootsPlaceholder: "~/dev/my-skills or /absolute/path/to/skills",
+    devRootsChoose: "Choose Folder...",
     devRootsAdd: "Add Folder",
     devRootsEmpty: "No custom dev skills folders configured yet.",
     devRootsRemove: "Remove",
@@ -222,6 +223,7 @@ export const MESSAGES = {
     devRootsDesc:
       "这些文件夹中的自研 Skill 会直接软链到你选中的具体 Coding Agent，不会链接到 ~/.agents/skills/，防止其他 Agent 默认自动加载。",
     devRootsPlaceholder: "~/dev/my-skills 或绝对路径",
+    devRootsChoose: "选择文件夹...",
     devRootsAdd: "添加文件夹",
     devRootsEmpty: "暂未配置自定义自研 Skill 文件夹。",
     devRootsRemove: "移除",

@@ -115,6 +115,10 @@ export const api = {
 
   getDevRoots: () =>
     isBrowserDemo() ? Promise.resolve(["~/dev/skills"]) : invoke<string[]>("get_dev_roots"),
+  pickDevRootFolder: () =>
+    isBrowserDemo()
+      ? Promise.resolve<string | null>("~/dev/skills")
+      : invoke<string | null>("pick_dev_root_folder"),
   addDevRoot: (path: string) =>
     isBrowserDemo() ? Promise.resolve([path]) : invoke<string[]>("add_dev_root", { path }),
   removeDevRoot: (path: string) =>

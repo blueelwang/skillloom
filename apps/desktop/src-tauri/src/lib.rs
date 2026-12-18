@@ -81,6 +81,7 @@ pub fn run() {
     let app_state = AppState::initialize();
 
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
@@ -109,6 +110,7 @@ pub fn run() {
             commands::undo_transaction,
             commands::prune_backups,
             commands::get_dev_roots,
+            commands::pick_dev_root_folder,
             commands::add_dev_root,
             commands::remove_dev_root,
             commands::get_app_settings,

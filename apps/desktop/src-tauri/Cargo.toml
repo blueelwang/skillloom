@@ -23,6 +23,7 @@ skillloom-context-hygiene.workspace = true
 skillloom-package-lifecycle.workspace = true
 skillloom-ssot-engine.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 toml.workspace = true
 

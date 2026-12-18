@@ -446,8 +446,10 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
             DevSubcommand::AddRoot { path } => {
-                let expanded = expand_tilde(path.trim(), &env).map_err(|e| e.to_string())?;
-                let resolved = std::fs::canonicalize(&expanded).unwrap_or(expanded);
+                let cleaned = path.trim().trim_matches('"').trim_matches('\'').trim();
+                let expanded = expand_tilde(cleaned, &env).map_err(|e| e.to_string())?;
+                let resolved =
+                    strip_windows_verbatim(std::fs::canonicalize(&expanded).unwrap_or(expanded));
                 let roots = engine.add_dev_root(resolved).map_err(|e| e.to_string())?;
                 if json {
                     output::print_json(&roots)?;
@@ -457,8 +459,10 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
             DevSubcommand::RemoveRoot { path } => {
-                let expanded = expand_tilde(path.trim(), &env).map_err(|e| e.to_string())?;
-                let resolved = std::fs::canonicalize(&expanded).unwrap_or(expanded);
+                let cleaned = path.trim().trim_matches('"').trim_matches('\'').trim();
+                let expanded = expand_tilde(cleaned, &env).map_err(|e| e.to_string())?;
+                let resolved =
+                    strip_windows_verbatim(std::fs::canonicalize(&expanded).unwrap_or(expanded));
                 let roots = engine
                     .remove_dev_root(&resolved)
                     .map_err(|e| e.to_string())?;
@@ -538,4 +542,15 @@ fn parse_skill_names(raw: &[String]) -> Result<Vec<SkillName>, String> {
         .filter(|s| !s.trim().is_empty())
         .map(|s| SkillName::new(s.trim()).map_err(|e| e.to_string()))
         .collect()
+}
+
+fn strip_windows_verbatim(path: std::path::PathBuf) -> std::path::PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{unc}"));
+    }
+    if let Some(stripped) = s.strip_prefix(r"\\?\") {
+        return std::path::PathBuf::from(stripped);
+    }
+    path
 }

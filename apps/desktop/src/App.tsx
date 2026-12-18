@@ -302,13 +302,19 @@ export function App() {
                 return "Settings saved & watcher updated";
               })
             }
-            onAddDevRoot={(path) =>
-              runAction(async () => {
-                const next = await api.addDevRoot(path);
-                setDevRoots(next);
-                return `Added dev folder: ${path}`;
-              })
-            }
+            onPickDevRoot={async () => {
+              try {
+                const picked = await api.pickDevRootFolder();
+                if (!picked) return;
+                await runAction(async () => {
+                  const next = await api.addDevRoot(picked);
+                  setDevRoots(next);
+                  return `Added dev folder: ${picked}`;
+                });
+              } catch (err) {
+                flash("err", String(err));
+              }
+            }}
             onRemoveDevRoot={(path) =>
               runAction(async () => {
                 const next = await api.removeDevRoot(path);

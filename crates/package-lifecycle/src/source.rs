@@ -42,15 +42,44 @@ impl InstallSource {
     }
 }
 
+fn strip_surrounding_quotes(raw: &str) -> &str {
+    let mut s = raw.trim();
+    loop {
+        if s.len() >= 2
+            && ((s.starts_with('"') && s.ends_with('"'))
+                || (s.starts_with('\'') && s.ends_with('\'')))
+        {
+            s = s[1..s.len() - 1].trim();
+        } else {
+            break;
+        }
+    }
+    s
+}
+
+fn is_windows_abs_or_rel_path(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    // Drive-letter path: `C:\...` or `C:/...`
+    let has_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    has_drive
+        || s.starts_with(r"\\")
+        || s.starts_with(r".\")
+        || s.starts_with(r"..\")
+        || s.starts_with(r"~\")
+}
+
 /// Parse a user-supplied source string into a structured `InstallSource`.
 ///
 /// Supported formats:
 /// - Git URLs: `https://...`, `http://...`, `ssh://...`, `git@...`, `file://...`
 /// - Local `.zip` / `.skill` archives (existing file or explicit `.zip`/`.skill` path)
-/// - Local directories (`./...`, `/...`, `~/...`, or existing directory on disk)
+/// - Local directories (`./...`, `/...`, `~/...`, `C:\...`, `\\server\...`, or existing directory on disk)
 /// - `skills.sh` shorthand: `owner/repo` or `owner/repo@skill-name`
 pub fn parse_source(raw: &str) -> Result<InstallSource, LifecycleError> {
-    let trimmed = raw.trim();
+    let trimmed = strip_surrounding_quotes(raw);
     if trimmed.is_empty() {
         return Err(LifecycleError::InvalidSource(raw.to_string()));
     }
@@ -79,11 +108,12 @@ pub fn parse_source(raw: &str) -> Result<InstallSource, LifecycleError> {
         return Ok(InstallSource::Archive { path });
     }
 
-    // 3. Explicit local path or existing directory
+    // 3. Explicit local path (Unix or Windows) or existing directory
     if trimmed.starts_with('/')
         || trimmed.starts_with("./")
         || trimmed.starts_with("../")
         || trimmed.starts_with("~/")
+        || is_windows_abs_or_rel_path(trimmed)
         || path.is_dir()
     {
         return Ok(InstallSource::LocalDir { path });

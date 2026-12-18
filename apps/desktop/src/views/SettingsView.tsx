@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FolderPlus, Save, Trash2 } from "lucide-react";
+import { FolderOpen, Save, Trash2 } from "lucide-react";
 import { t } from "../lib/i18n";
 import type {
   AbsorbPolicy,
@@ -15,7 +15,7 @@ interface SettingsViewProps {
   lang: UiLanguage;
   busy: boolean;
   onSave: (next: AppSettings) => Promise<void>;
-  onAddDevRoot: (path: string) => Promise<void>;
+  onPickDevRoot: () => Promise<void>;
   onRemoveDevRoot: (path: string) => Promise<void>;
 }
 
@@ -26,11 +26,10 @@ export function SettingsView({
   lang,
   busy,
   onSave,
-  onAddDevRoot,
+  onPickDevRoot,
   onRemoveDevRoot,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [newDevRoot, setNewDevRoot] = useState("");
 
   useEffect(() => {
     setDraft(settings);
@@ -169,40 +168,25 @@ export function SettingsView({
         </section>
 
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-xs dark:border-slate-800 dark:bg-slate-900">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-              {t(lang, "devRootsTitle")}
-            </h3>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-              {t(lang, "devRootsDesc")}
-            </p>
-          </div>
-
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const trimmed = newDevRoot.trim();
-              if (!trimmed) return;
-              void onAddDevRoot(trimmed).then(() => setNewDevRoot(""));
-            }}
-          >
-            <input
-              type="text"
-              value={newDevRoot}
-              onChange={(e) => setNewDevRoot(e.target.value)}
-              placeholder={t(lang, "devRootsPlaceholder")}
-              className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950"
-            />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                {t(lang, "devRootsTitle")}
+              </h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {t(lang, "devRootsDesc")}
+              </p>
+            </div>
             <button
-              type="submit"
-              disabled={busy || !newDevRoot.trim()}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              type="button"
+              disabled={busy}
+              onClick={() => void onPickDevRoot()}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              <FolderPlus className="h-3.5 w-3.5" />
-              {t(lang, "devRootsAdd")}
+              <FolderOpen className="h-3.5 w-3.5" />
+              {t(lang, "devRootsChoose")}
             </button>
-          </form>
+          </div>
 
           {devRoots.length === 0 ? (
             <p className="text-[11px] text-slate-400">{t(lang, "devRootsEmpty")}</p>
