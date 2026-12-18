@@ -58,6 +58,15 @@ pub enum Command {
         paths: Option<Vec<PathBuf>>,
     },
 
+    /// Search the public skills.sh directory for community and official skills.
+    Search {
+        /// Search keyword (e.g. grill-me, react, postgres).
+        query: String,
+        /// Maximum number of results to return (1-50).
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+    },
+
     /// Install skill(s) from a local dir, .skill/.zip archive, Git URL, or owner/repo[@skill].
     Install {
         /// Source specifier (local path, .skill/.zip, git URL, or owner/repo[@skill]).
@@ -181,6 +190,47 @@ pub enum Command {
     Restore {
         /// Archived skill name to restore.
         skill: String,
+    },
+
+    /// Manage custom dev skills folders and symlink dev skills directly to specific coding agents
+    /// (without mounting them into ~/.agents/skills/).
+    Dev {
+        #[command(subcommand)]
+        action: DevSubcommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DevSubcommand {
+    /// List configured custom dev skills folders.
+    Roots,
+    /// Add a custom dev skills folder to manifest.toml.
+    AddRoot {
+        /// Directory path containing self-developed skill folders (supports ~).
+        path: String,
+    },
+    /// Remove a custom dev skills folder from manifest.toml.
+    RemoveRoot {
+        /// Directory path to remove (supports ~).
+        path: String,
+    },
+    /// List all self-developed skills discovered across configured dev folders.
+    List,
+    /// Symlink a dev skill directly into specific coding agents (bypassing ~/.agents/skills/).
+    Link {
+        /// Dev skill directory name.
+        skill: String,
+        /// Comma-separated coding agent IDs (e.g. claude,codex,cursor).
+        #[arg(long, required = true, value_delimiter = ',')]
+        agents: Vec<String>,
+    },
+    /// Remove direct symlinks for a dev skill from specific coding agents.
+    Unlink {
+        /// Dev skill directory name.
+        skill: String,
+        /// Comma-separated coding agent IDs to unlink from.
+        #[arg(long, required = true, value_delimiter = ',')]
+        agents: Vec<String>,
     },
 }
 

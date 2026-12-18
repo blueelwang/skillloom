@@ -5,13 +5,13 @@ use skillloom_context_hygiene::{
     ArchiveResult, ArchivedSkillMeta, HygieneAuditReport, RestoreResult,
 };
 use skillloom_package_lifecycle::{
-    ConfigRefHit, ConfigRefKind, DetachResult, InstallResult, SkillReferences, SkillUpdateCheck,
-    UninstallResult, UpdateStatus,
+    ConfigRefHit, ConfigRefKind, DetachResult, InstallResult, RegistrySkillHit, SkillReferences,
+    SkillUpdateCheck, UninstallResult, UpdateStatus,
 };
 use skillloom_ssot_engine::{
-    CellState, Diagnostic, DiagnosticKind, DirDiff, DoctorReport, FileDiffContent, FileDiffStatus,
-    Severity, SkillMatrix, SkillSource, SyncAction, SyncPlan, SyncResult, TransactionSummary,
-    UndoResult,
+    CellState, DevSkillEntry, Diagnostic, DiagnosticKind, DirDiff, DoctorReport, FileDiffContent,
+    FileDiffStatus, Severity, SkillMatrix, SkillSource, SyncAction, SyncPlan, SyncResult,
+    TransactionSummary, UndoResult,
 };
 
 pub fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
@@ -95,6 +95,9 @@ pub fn print_doctor(report: &DoctorReport) {
 
 fn format_diagnostic(diag: &Diagnostic) -> String {
     match &diag.detail {
+        DiagnosticKind::MissingDevRoot { path } => {
+            format!("configured dev_root missing on disk: {}", path.display())
+        }
         DiagnosticKind::MissingDevSource { skill, expected } => {
             format!(
                 "dev_source '{skill}' missing on disk: {}",
@@ -202,7 +205,7 @@ fn format_diagnostic(diag: &Diagnostic) -> String {
 }
 
 pub fn print_status(matrix: &SkillMatrix) {
-    let mut header = format!("{:<32} {:<5}", "SKILL", "SRC");
+    let mut header = format!("{:<32} {:<10}", "SKILL", "SRC");
     for agent in &matrix.agents {
         header.push_str(&format!(" {:<11}", agent.as_str()));
     }
@@ -210,11 +213,15 @@ pub fn print_status(matrix: &SkillMatrix) {
     println!("{}", "-".repeat(header.len()));
 
     for row in &matrix.rows {
-        let src = match row.source {
-            SkillSource::Dev => "dev",
-            SkillSource::Hub => "hub",
+        let src = if row.direct_dev {
+            "dev:direct"
+        } else {
+            match row.source {
+                SkillSource::Dev => "dev:hub",
+                SkillSource::Hub => "hub",
+            }
         };
-        let mut line = format!("{:<32} {:<5}", row.skill.as_str(), src);
+        let mut line = format!("{:<32} {:<10}", row.skill.as_str(), src);
         for agent in &matrix.agents {
             let cell = row.cells.get(agent).copied().unwrap_or(CellState::Absent);
             let label = match cell {
@@ -746,4 +753,68 @@ pub fn print_restore_result(res: &RestoreResult) {
         let list: Vec<&str> = res.restored_agents.iter().map(|a| a.as_str()).collect();
         println!("  Re-linked agents: {}", list.join(", "));
     }
+}
+
+pub fn print_dev_roots(roots: &[std::path::PathBuf]) {
+    if roots.is_empty() {
+        println!(
+            "No custom dev skills folders configured. Add one with `skillloom dev add-root <PATH>`."
+        );
+        return;
+    }
+    println!("Configured dev skills folders ({}):", roots.len());
+    for root in roots {
+        let status = if root.is_dir() { "ok" } else { "MISSING" };
+        println!("  [{}] {}", status, root.display());
+    }
+}
+
+pub fn print_dev_skills(items: &[DevSkillEntry]) {
+    if items.is_empty() {
+        println!("No dev skills discovered in configured dev folders.");
+        return;
+    }
+    println!(
+        "{:<28} {:<10} {:<24} SOURCE PATH",
+        "SKILL", "MODE", "LINKED AGENTS"
+    );
+    println!("{}", "-".repeat(96));
+    for item in items {
+        let mode = if item.in_hub { "hub" } else { "direct" };
+        let agents = if item.linked_agents.is_empty() {
+            "-".to_string()
+        } else {
+            item.linked_agents
+                .iter()
+                .map(|a| a.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        println!(
+            "{:<28} {:<10} {:<24} {}",
+            item.skill.as_str(),
+            mode,
+            agents,
+            item.source_path.display()
+        );
+    }
+}
+
+pub fn print_search_results(query: &str, hits: &[RegistrySkillHit]) {
+    if hits.is_empty() {
+        println!("No skills found on skills.sh matching '{query}'.");
+        return;
+    }
+    println!(
+        "{:<28} {:>10}  INSTALL SPEC (skills.sh)",
+        "SKILL", "INSTALLS"
+    );
+    println!("{}", "-".repeat(80));
+    for hit in hits {
+        println!(
+            "{:<28} {:>10}  {}",
+            hit.name, hit.installs, hit.install_spec
+        );
+    }
+    println!("\nInstall with: skillloom install <INSTALL SPEC> --agents <agent1,agent2>");
 }

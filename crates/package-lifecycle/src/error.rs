@@ -84,6 +84,9 @@ pub enum LifecycleError {
 
     #[error("skill '{0}' has no remote Git lock entry to update")]
     NotUpdatable(SkillName),
+
+    #[error("skills.sh search failed: {0}")]
+    SearchFailed(String),
 }
 
 impl LifecycleError {

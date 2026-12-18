@@ -24,6 +24,7 @@ import type {
   InstallOptions,
   InstallResult,
   IntakeCandidate,
+  RegistrySkillHit,
   ResolveResult,
   RestoreResult,
   SkillMatrix,
@@ -68,6 +69,11 @@ export const api = {
   toggleAgentSkill: (agent: string, skill: string, enabled: boolean) =>
     invoke<ToggleResult>("toggle_agent_skill", { agent, skill, enabled }),
 
+  searchRegistrySkills: (query: string, limit = 8) =>
+    isBrowserDemo()
+      ? Promise.resolve<RegistrySkillHit[]>([])
+      : invoke<RegistrySkillHit[]>("search_registry_skills", { query, limit }),
+
   installSkill: (source: string, opts: InstallOptions) =>
     invoke<InstallResult>("install_skill", { source, opts }),
 
@@ -106,6 +112,13 @@ export const api = {
     invoke<UndoResult>("undo_transaction", { txId: txId ?? null }),
   pruneBackups: (keepLast: number) =>
     invoke<number>("prune_backups", { keepLast }),
+
+  getDevRoots: () =>
+    isBrowserDemo() ? Promise.resolve(["~/dev/skills"]) : invoke<string[]>("get_dev_roots"),
+  addDevRoot: (path: string) =>
+    isBrowserDemo() ? Promise.resolve([path]) : invoke<string[]>("add_dev_root", { path }),
+  removeDevRoot: (path: string) =>
+    isBrowserDemo() ? Promise.resolve([]) : invoke<string[]>("remove_dev_root", { path }),
 
   getAppSettings: () =>
     isBrowserDemo() ? Promise.resolve(demoSettings()) : invoke<AppSettings>("get_app_settings"),

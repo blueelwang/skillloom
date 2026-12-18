@@ -2,6 +2,7 @@ pub mod archive;
 pub mod error;
 pub mod installer;
 pub mod lockfile;
+pub mod search;
 pub mod side_effects;
 pub mod source;
 pub mod uninstall;
@@ -16,6 +17,7 @@ pub use installer::{
     InstallOptions, InstallResult, InstalledSkillInfo, SkillUpdateCheck, UpdateStatus,
 };
 pub use lockfile::{CURRENT_LOCKFILE_VERSION, LockedSkill, LockedSource, Lockfile};
+pub use search::{RegistrySkillHit, search_skills_sh};
 pub use side_effects::{ConfigRefHit, ConfigRefKind};
 pub use source::{DiscoveredSkill, InstallSource, parse_source};
 pub use uninstall::{DetachResult, SkillReferences, UninstallOptions, UninstallResult};
@@ -50,6 +52,13 @@ impl PackageManager {
 
     pub fn parse_source(raw: &str) -> Result<InstallSource, LifecycleError> {
         source::parse_source(raw)
+    }
+
+    pub fn search_registry(
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<RegistrySkillHit>, LifecycleError> {
+        search::search_skills_sh(query, limit)
     }
 
     pub fn install(

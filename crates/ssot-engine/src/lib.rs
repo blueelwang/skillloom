@@ -18,7 +18,10 @@ pub use error::EngineError;
 pub use hash::hash_dir;
 pub use journal::{JournalStore, TransactionRecord, TransactionSummary, TxAction, UndoResult};
 pub use manifest::{CURRENT_MANIFEST_VERSION, Manifest, TargetPolicy};
-pub use skill::{SkillMetadata, SkillName, read_skill_metadata, resolve_dev_source_path};
+pub use skill::{
+    DevRootScanResult, DevSkillEntry, SkillMetadata, SkillName, read_skill_metadata,
+    resolve_dev_source_path, resolve_direct_dev_skill, scan_dev_root_skills,
+};
 pub use status::{CellState, SkillMatrix, SkillMatrixRow, SkillSource};
 pub use sync::{PromoteDestination, SyncAction, SyncOptions, SyncPlan, SyncResult};
 
@@ -125,5 +128,98 @@ impl SsotEngine {
 
     pub fn prune_backups(&self, keep_last: usize) -> Result<usize, EngineError> {
         self.journal.prune_backups(keep_last)
+    }
+
+    /// Return all configured custom dev skills folders (`manifest.dev_roots`).
+    pub fn list_dev_roots(&self) -> Result<Vec<PathBuf>, EngineError> {
+        Ok(self.load_manifest()?.dev_roots)
+    }
+
+    /// Add a custom dev skills folder to `manifest.dev_roots` (deduplicated).
+    pub fn add_dev_root(&self, root: PathBuf) -> Result<Vec<PathBuf>, EngineError> {
+        let mut m = self.load_manifest()?;
+        if !m.dev_roots.contains(&root) {
+            m.dev_roots.push(root);
+            self.save_manifest(&m)?;
+        }
+        Ok(m.dev_roots)
+    }
+
+    /// Remove a custom dev skills folder from `manifest.dev_roots`.
+    pub fn remove_dev_root(&self, root: &Path) -> Result<Vec<PathBuf>, EngineError> {
+        let mut m = self.load_manifest()?;
+        let before = m.dev_roots.len();
+        m.dev_roots.retain(|p| p != root);
+        if m.dev_roots.len() != before {
+            self.save_manifest(&m)?;
+        }
+        Ok(m.dev_roots)
+    }
+
+    /// Discover all self-developed skills across `manifest.dev_roots` with their linked agents.
+    pub fn list_dev_skills(&self) -> Result<Vec<DevSkillEntry>, EngineError> {
+        let m = self.load_manifest()?;
+        let hub_dir = self.registry.hub_dir();
+        let dev_scan = scan_dev_root_skills(&m.dev_roots)?;
+        let agents = doctor::active_agents(&self.registry, &m);
+
+        let mut entries = Vec::with_capacity(dev_scan.skills.len());
+        for (skill, (source_path, dev_root, metadata)) in dev_scan.skills {
+            let in_hub = hub_dir.join(skill.as_str()).symlink_metadata().is_ok();
+            let mut linked_agents = Vec::new();
+            for spec in &agents {
+                let Some(sdir) = &spec.skills_dir else {
+                    continue;
+                };
+                let entry = sdir.join(skill.as_str());
+                if entry.symlink_metadata().is_ok() {
+                    linked_agents.push(spec.id.clone());
+                }
+            }
+            entries.push(DevSkillEntry {
+                skill,
+                source_path,
+                dev_root,
+                in_hub,
+                metadata,
+                linked_agents,
+            });
+        }
+        Ok(entries)
+    }
+
+    /// Symlink a dev skill from `dev_roots` directly into specific coding agents' `skills_dir`
+    /// WITHOUT mounting into `~/.agents/skills/`.
+    pub fn link_dev_skill(
+        &self,
+        skill: &SkillName,
+        agents: &[AgentId],
+    ) -> Result<TransactionRecord, EngineError> {
+        let m = self.load_manifest()?;
+        sync::link_dev_skill(
+            &self.registry,
+            &self.manifest_path,
+            &m,
+            &self.journal,
+            skill,
+            agents,
+        )
+    }
+
+    /// Unlink a dev skill from specific coding agents without touching source code or Hub.
+    pub fn unlink_dev_skill(
+        &self,
+        skill: &SkillName,
+        agents: &[AgentId],
+    ) -> Result<Option<TransactionRecord>, EngineError> {
+        let m = self.load_manifest()?;
+        sync::unlink_dev_skill(
+            &self.registry,
+            &self.manifest_path,
+            &m,
+            &self.journal,
+            skill,
+            agents,
+        )
     }
 }

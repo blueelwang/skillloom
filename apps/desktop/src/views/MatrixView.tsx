@@ -66,6 +66,8 @@ export function MatrixView({
     const state: CellState = row.cells[agentId] ?? "absent";
     const info = agentMap.get(agentId);
     const isDedicated = info?.spec.discovery === "dedicated_dir";
+    const hasSkillsDir = info?.spec.skills_dir != null;
+    const isDirectDev = Boolean(row.direct_dev);
 
     if (state === "native") {
       return (
@@ -78,7 +80,11 @@ export function MatrixView({
       );
     }
 
-    if (isDedicated && (state === "linked" || state === "copied" || state === "absent")) {
+    if (
+      (isDedicated || isDirectDev) &&
+      hasSkillsDir &&
+      (state === "linked" || state === "copied" || state === "absent")
+    ) {
       const active = state === "linked" || state === "copied";
       return (
         <button
@@ -132,7 +138,10 @@ export function MatrixView({
 
     const b = badgeMap[state];
     return (
-      <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-medium ${b.cls}`}>
+      <span
+        title={isDirectDev && !hasSkillsDir ? t(lang, "hubOnlyTooltip") : undefined}
+        className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-medium ${b.cls}`}
+      >
         {b.label}
       </span>
     );
@@ -247,13 +256,16 @@ export function MatrixView({
                   </td>
                   <td className="px-3 py-2.5">
                     <span
+                      title={row.dev_path ?? undefined}
                       className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                        row.source === "dev"
-                          ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300"
-                          : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        row.direct_dev
+                          ? "bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300"
+                          : row.source === "dev"
+                            ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300"
+                            : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                       }`}
                     >
-                      {row.source}
+                      {row.direct_dev ? t(lang, "badgeDevDirect") : row.source}
                     </span>
                   </td>
                   {matrix.agents.map((aid) => (

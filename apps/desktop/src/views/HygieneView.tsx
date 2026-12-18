@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Archive, RotateCcw } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Archive, ArrowDownUp, RotateCcw } from "lucide-react";
 import { t } from "../lib/i18n";
 import type {
   ArchivedSkillMeta,
@@ -25,6 +25,34 @@ export function HygieneView({
   onRestore,
 }: HygieneViewProps) {
   const [subTab, setSubTab] = useState<"active" | "archived">("active");
+  const [sortBy, setSortBy] = useState<"tokens" | "uses" | "idle">("uses");
+
+  const sortedSkills = useMemo(() => {
+    if (!report) return [];
+    const copy = [...report.skills];
+    copy.sort((a, b) => {
+      if (sortBy === "uses") {
+        return (
+          b.usage.total_uses - a.usage.total_uses ||
+          b.startup_tokens - a.startup_tokens ||
+          a.skill.localeCompare(b.skill)
+        );
+      }
+      if (sortBy === "idle") {
+        return (
+          b.inactive_days - a.inactive_days ||
+          b.startup_tokens - a.startup_tokens ||
+          a.skill.localeCompare(b.skill)
+        );
+      }
+      return (
+        b.startup_tokens - a.startup_tokens ||
+        b.usage.total_uses - a.usage.total_uses ||
+        a.skill.localeCompare(b.skill)
+      );
+    });
+    return copy;
+  }, [report, sortBy]);
 
   const maxTokens = Math.max(
     1,
@@ -128,13 +156,40 @@ export function HygieneView({
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">{t(lang, "colSkill")}</th>
                     <th className="px-3 py-2.5 text-right font-semibold">
-                      {t(lang, "colTokens")}
+                      <button
+                        type="button"
+                        onClick={() => setSortBy("tokens")}
+                        className={`inline-flex items-center gap-1 hover:text-indigo-600 ${
+                          sortBy === "tokens" ? "text-indigo-600 dark:text-indigo-400" : ""
+                        }`}
+                      >
+                        {t(lang, "colTokens")}
+                        <ArrowDownUp className="h-3 w-3" />
+                      </button>
                     </th>
                     <th className="px-3 py-2.5 text-right font-semibold">
-                      {t(lang, "colUses")}
+                      <button
+                        type="button"
+                        onClick={() => setSortBy("uses")}
+                        className={`inline-flex items-center gap-1 hover:text-indigo-600 ${
+                          sortBy === "uses" ? "text-indigo-600 dark:text-indigo-400" : ""
+                        }`}
+                      >
+                        {t(lang, "colUses")}
+                        <ArrowDownUp className="h-3 w-3" />
+                      </button>
                     </th>
                     <th className="px-3 py-2.5 text-right font-semibold">
-                      {t(lang, "colIdle")}
+                      <button
+                        type="button"
+                        onClick={() => setSortBy("idle")}
+                        className={`inline-flex items-center gap-1 hover:text-indigo-600 ${
+                          sortBy === "idle" ? "text-indigo-600 dark:text-indigo-400" : ""
+                        }`}
+                      >
+                        {t(lang, "colIdle")}
+                        <ArrowDownUp className="h-3 w-3" />
+                      </button>
                     </th>
                     <th className="px-3 py-2.5 font-semibold">{t(lang, "colFlags")}</th>
                     <th className="px-4 py-2.5 text-right font-semibold">
@@ -143,14 +198,32 @@ export function HygieneView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                  {report.skills.map((s) => (
+                  {sortedSkills.map((s) => {
+                    const agentBreakdown = Object.entries(s.usage.by_agent ?? {}).sort(
+                      (a, b) => b[1] - a[1],
+                    );
+                    return (
                     <tr key={s.skill} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                       <td className="px-4 py-2.5 font-medium">{s.skill}</td>
                       <td className="px-3 py-2.5 text-right font-mono">
                         ~{s.startup_tokens}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono">
-                        {s.usage.total_uses}
+                      <td className="px-3 py-2.5 text-right">
+                        <div className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+                          {s.usage.total_uses}
+                        </div>
+                        {agentBreakdown.length > 0 && (
+                          <div className="mt-0.5 flex flex-wrap justify-end gap-1">
+                            {agentBreakdown.map(([aid, cnt]) => (
+                              <span
+                                key={aid}
+                                className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[9px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                              >
+                                {aid}:{cnt}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono">
                         {s.inactive_days}d
@@ -167,26 +240,35 @@ export function HygieneView({
                               HEAVY
                             </span>
                           )}
-                          {s.is_dev_source && (
-                            <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-                              dev
+                          {s.direct_dev ? (
+                            <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                              {t(lang, "badgeDevDirect")}
                             </span>
+                          ) : (
+                            s.is_dev_source && (
+                              <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                                dev
+                              </span>
+                            )
                           )}
                         </div>
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void onArchive(s.skill)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
-                        >
-                          <Archive className="h-3 w-3" />
-                          {t(lang, "btnArchive")}
-                        </button>
+                        {!s.direct_dev && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onArchive(s.skill)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
+                          >
+                            <Archive className="h-3 w-3" />
+                            {t(lang, "btnArchive")}
+                          </button>
+                        )}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </section>

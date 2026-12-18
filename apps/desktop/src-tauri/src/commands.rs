@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use skillloom_agent_registry::env::expand_tilde;
 use skillloom_agent_registry::{
     AgentId, AgentRegistry, DetectedAgent, DiscoveryMode, EnvProvider, SyncMode, SystemEnv,
 };
@@ -10,12 +11,13 @@ use skillloom_context_hygiene::{
     RestoreResult,
 };
 use skillloom_package_lifecycle::{
-    InstallOptions, InstallResult, PackageManager, SkillReferences, SkillUpdateCheck,
-    UninstallOptions, UninstallResult,
+    InstallOptions, InstallResult, PackageManager, RegistrySkillHit, SkillReferences,
+    SkillUpdateCheck, UninstallOptions, UninstallResult,
 };
 use skillloom_ssot_engine::{
     DirDiff, DoctorReport, PromoteDestination, SkillMatrix, SkillName, SsotEngine, SyncOptions,
     SyncPlan, SyncResult, TransactionRecord, TransactionSummary, UndoResult,
+    resolve_direct_dev_skill,
 };
 use tauri::{AppHandle, State};
 
@@ -35,7 +37,12 @@ pub struct ToggleResult {
     pub tx_id: Option<String>,
 }
 
-/// Core testable implementation for toggling a single Hub skill ON/OFF on a `DedicatedDir` agent.
+/// Core testable implementation for toggling a single skill ON/OFF on an agent.
+///
+/// - For Hub skills: only `DedicatedDir` agents can be toggled individually.
+/// - For Direct Dev skills (in `manifest.dev_roots` and NOT in `~/.agents/skills/`):
+///   ANY agent with a `skills_dir` (including `NativeHub` agents like Codex/Qoder) can be toggled,
+///   symlinking directly to the dev skill folder without touching `~/.agents/skills/`.
 pub fn toggle_agent_skill_core(
     engine: &SsotEngine,
     agent_id: &AgentId,
@@ -46,6 +53,39 @@ pub fn toggle_agent_skill_core(
         .registry()
         .get(agent_id.as_str())
         .ok_or_else(|| format!("unknown agent '{agent_id}'"))?;
+
+    let mut manifest = engine.load_manifest().map_err(|e| e.to_string())?;
+    let is_direct_dev =
+        resolve_direct_dev_skill(&manifest, engine.registry().hub_dir(), skill).is_some();
+
+    if is_direct_dev {
+        if spec.skills_dir.is_none() {
+            return Err(format!(
+                "agent '{agent_id}' is Hub-only and has no dedicated skills directory"
+            ));
+        }
+        if !enabled {
+            let tx = engine
+                .unlink_dev_skill(skill, std::slice::from_ref(agent_id))
+                .map_err(|e| e.to_string())?;
+            return Ok(ToggleResult {
+                agent: agent_id.clone(),
+                skill: skill.clone(),
+                enabled: false,
+                tx_id: tx.map(|r| r.id),
+            });
+        }
+        let rec = engine
+            .link_dev_skill(skill, std::slice::from_ref(agent_id))
+            .map_err(|e| e.to_string())?;
+        return Ok(ToggleResult {
+            agent: agent_id.clone(),
+            skill: skill.clone(),
+            enabled: true,
+            tx_id: Some(rec.id),
+        });
+    }
+
     if spec.discovery != DiscoveryMode::DedicatedDir {
         return Err(format!(
             "agent '{agent_id}' natively reads ~/.agents/skills and cannot be toggled individually"
@@ -74,7 +114,6 @@ pub fn toggle_agent_skill_core(
         .as_ref()
         .ok_or_else(|| format!("agent '{agent_id}' has no skills_dir"))?;
 
-    let mut manifest = engine.load_manifest().map_err(|e| e.to_string())?;
     let policy = manifest.targets.entry(agent_id.clone()).or_default();
     let sync_mode = policy.sync_mode_override.unwrap_or(spec.sync_mode);
     policy.skills.insert(skill.clone());
@@ -156,7 +195,13 @@ pub fn diff_agent_skill(agent: String, skill: String) -> Result<DirDiff, String>
         .skills_dir
         .as_ref()
         .ok_or_else(|| format!("agent '{agent}' has no separate skills_dir"))?;
-    let left = engine.registry().hub_dir().join(sname.as_str());
+    let manifest = engine.load_manifest().map_err(|e| e.to_string())?;
+    let hub_path = engine.registry().hub_dir().join(sname.as_str());
+    let left = if hub_path.exists() {
+        hub_path
+    } else {
+        resolve_direct_dev_skill(&manifest, engine.registry().hub_dir(), &sname).unwrap_or(hub_path)
+    };
     let right = sdir.join(sname.as_str());
     SsotEngine::diff_dirs(&left, &right).map_err(|e| e.to_string())
 }
@@ -174,10 +219,27 @@ pub fn toggle_agent_skill(
 }
 
 #[tauri::command]
-pub fn install_skill(source: String, opts: InstallOptions) -> Result<InstallResult, String> {
-    let pm = PackageManager::new(build_engine()?);
-    let parsed = PackageManager::parse_source(&source).map_err(|e| e.to_string())?;
-    pm.install(&parsed, opts).map_err(|e| e.to_string())
+pub async fn search_registry_skills(
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<RegistrySkillHit>, String> {
+    let lim = limit.unwrap_or(10);
+    tauri::async_runtime::spawn_blocking(move || {
+        PackageManager::search_registry(&query, lim).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn install_skill(source: String, opts: InstallOptions) -> Result<InstallResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pm = PackageManager::new(build_engine()?);
+        let parsed = PackageManager::parse_source(&source).map_err(|e| e.to_string())?;
+        pm.install(&parsed, opts).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -305,6 +367,42 @@ pub fn prune_backups(keep_last: usize) -> Result<usize, String> {
 }
 
 #[tauri::command]
+pub fn get_dev_roots() -> Result<Vec<String>, String> {
+    let roots = build_engine()?
+        .list_dev_roots()
+        .map_err(|e| e.to_string())?;
+    Ok(roots.into_iter().map(|p| p.display().to_string()).collect())
+}
+
+#[tauri::command]
+pub fn add_dev_root(path: String) -> Result<Vec<String>, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("dev skills folder path cannot be empty".to_string());
+    }
+    let expanded = expand_tilde(trimmed, &SystemEnv).map_err(|e| e.to_string())?;
+    let resolved = std::fs::canonicalize(&expanded).unwrap_or(expanded);
+    let roots = build_engine()?
+        .add_dev_root(resolved)
+        .map_err(|e| e.to_string())?;
+    Ok(roots.into_iter().map(|p| p.display().to_string()).collect())
+}
+
+#[tauri::command]
+pub fn remove_dev_root(path: String) -> Result<Vec<String>, String> {
+    let trimmed = path.trim();
+    let engine = build_engine()?;
+    let expanded = expand_tilde(trimmed, &SystemEnv).map_err(|e| e.to_string())?;
+    let resolved = std::fs::canonicalize(&expanded).unwrap_or_else(|_| expanded.clone());
+    // Remove either exact string or canonicalized path
+    let _ = engine.remove_dev_root(std::path::Path::new(trimmed));
+    let roots = engine
+        .remove_dev_root(&resolved)
+        .map_err(|e| e.to_string())?;
+    Ok(roots.into_iter().map(|p| p.display().to_string()).collect())
+}
+
+#[tauri::command]
 pub fn get_app_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     Ok(state.current_settings())
 }
@@ -368,8 +466,62 @@ mod tests {
         assert!(!home.join(".claude/skills/demo").exists());
         assert!(home.join(".agents/skills/demo/SKILL.md").exists());
 
-        // NativeHub agent must refuse individual toggle
+        // NativeHub agent must refuse individual toggle for Hub skills
         let codex = AgentId::new("codex").unwrap_or_else(|e| panic!("{e}"));
         assert!(toggle_agent_skill_core(&engine, &codex, &demo, true).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn toggle_direct_dev_skill_works_on_both_dedicated_and_native_hub_agents() {
+        let tmp = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let home = tmp.path();
+        std::fs::create_dir_all(home.join(".claude/skills")).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::create_dir_all(home.join(".codex/skills")).unwrap_or_else(|e| panic!("{e}"));
+
+        let dev_root = home.join("my-dev-skills");
+        let dev_skill = dev_root.join("alpha-dev");
+        std::fs::create_dir_all(&dev_skill).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(dev_skill.join("SKILL.md"), "# Alpha Dev\n")
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        let env = MockEnv::with_home(home);
+        let reg = AgentRegistry::load(&env, None).unwrap_or_else(|e| panic!("{e}"));
+        let engine = SsotEngine::new(reg).unwrap_or_else(|e| panic!("{e}"));
+        engine
+            .add_dev_root(dev_root)
+            .unwrap_or_else(|e| panic!("{e}"));
+
+        let codex = AgentId::new("codex").unwrap_or_else(|e| panic!("{e}"));
+        let claude = AgentId::new("claude").unwrap_or_else(|e| panic!("{e}"));
+        let alpha = SkillName::new("alpha-dev").unwrap_or_else(|e| panic!("{e}"));
+
+        // Toggle ON for NativeHub agent (codex) -> direct symlink without touching ~/.agents/skills/
+        let on_codex = toggle_agent_skill_core(&engine, &codex, &alpha, true)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(on_codex.enabled);
+        assert!(home.join(".codex/skills/alpha-dev").is_symlink());
+        assert!(
+            home.join(".agents/skills/alpha-dev")
+                .symlink_metadata()
+                .is_err()
+        );
+
+        // Toggle ON for DedicatedDir agent (claude)
+        let on_claude = toggle_agent_skill_core(&engine, &claude, &alpha, true)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(on_claude.enabled);
+        assert!(home.join(".claude/skills/alpha-dev").is_symlink());
+
+        // Toggle OFF for codex -> removes symlink, preserves dev source
+        let off_codex = toggle_agent_skill_core(&engine, &codex, &alpha, false)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(!off_codex.enabled);
+        assert!(
+            home.join(".codex/skills/alpha-dev")
+                .symlink_metadata()
+                .is_err()
+        );
+        assert!(dev_skill.join("SKILL.md").exists());
     }
 }

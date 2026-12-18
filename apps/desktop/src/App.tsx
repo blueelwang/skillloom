@@ -53,6 +53,7 @@ export function App() {
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [devRoots, setDevRoots] = useState<string[]>([]);
   const [installedAgents, setInstalledAgents] = useState<DetectedAgent[]>([]);
   const [allAgents, setAllAgents] = useState<DetectedAgent[]>([]);
   const [matrix, setMatrix] = useState<SkillMatrix | null>(null);
@@ -75,7 +76,7 @@ export function App() {
     try {
       const cfg = overrideSettings ?? (await api.getAppSettings());
       setSettings(cfg);
-      const [inst, all, st, doc, pending, hyg, arch, txs] = await Promise.all([
+      const [inst, all, st, doc, pending, hyg, arch, txs, roots] = await Promise.all([
         api.getAgents(false),
         api.getAgents(true),
         api.getStatus(),
@@ -87,6 +88,7 @@ export function App() {
         }),
         api.listArchived(),
         api.listTransactions(),
+        api.getDevRoots(),
       ]);
       setInstalledAgents(inst);
       setAllAgents(all);
@@ -96,6 +98,7 @@ export function App() {
       setAudit(hyg);
       setArchived(arch);
       setHistory(txs);
+      setDevRoots(roots);
     } catch (err) {
       flash("err", String(err));
     } finally {
@@ -288,6 +291,7 @@ export function App() {
         {tab === "settings" && (
           <SettingsView
             settings={settings}
+            devRoots={devRoots}
             allAgents={allAgents}
             lang={lang}
             busy={busy}
@@ -298,19 +302,21 @@ export function App() {
                 return "Settings saved & watcher updated";
               })
             }
+            onAddDevRoot={(path) =>
+              runAction(async () => {
+                const next = await api.addDevRoot(path);
+                setDevRoots(next);
+                return `Added dev folder: ${path}`;
+              })
+            }
+            onRemoveDevRoot={(path) =>
+              runAction(async () => {
+                const next = await api.removeDevRoot(path);
+                setDevRoots(next);
+                return `Removed dev folder: ${path}`;
+              })
+            }
           />
-        )}
-
-        {toast && (
-          <div
-            className={`fixed right-5 bottom-5 z-50 max-w-md rounded-lg px-4 py-2.5 text-xs font-medium shadow-lg ${
-              toast.kind === "err"
-                ? "bg-rose-600 text-white"
-                : "bg-slate-900 text-white dark:bg-indigo-600"
-            }`}
-          >
-            {toast.text}
-          </div>
         )}
       </main>
 
@@ -347,14 +353,34 @@ export function App() {
         lang={lang}
         busy={busy}
         onClose={() => setInstallOpen(false)}
-        onSubmit={(source, opts: InstallOptions) =>
-          runAction(async () => {
+        onSubmit={async (source, opts: InstallOptions) => {
+          setBusy(true);
+          try {
             const res = await api.installSkill(source, opts);
             setInstallOpen(false);
-            return `Installed ${res.installed.map((i) => i.skill).join(", ")}`;
-          })
-        }
+            flash("ok", `Installed ${res.installed.map((i) => i.skill).join(", ")}`);
+            await refreshAll();
+          } catch (err) {
+            const msg = String(err);
+            flash("err", msg);
+            throw new Error(msg);
+          } finally {
+            setBusy(false);
+          }
+        }}
       />
+
+      {toast && (
+        <div
+          className={`fixed right-5 bottom-5 z-[100] max-w-md rounded-lg px-4 py-2.5 text-xs font-medium shadow-lg ${
+            toast.kind === "err"
+              ? "bg-rose-600 text-white"
+              : "bg-slate-900 text-white dark:bg-indigo-600"
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }

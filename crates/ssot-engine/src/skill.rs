@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use skillloom_agent_registry::AgentId;
 
 use crate::error::EngineError;
 use crate::manifest::Manifest;
@@ -160,6 +162,86 @@ fn unquote_yaml(raw: &str) -> &str {
     } else {
         s
     }
+}
+
+/// A self-developed skill discovered inside one of `manifest.dev_roots`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DevSkillEntry {
+    pub skill: SkillName,
+    pub source_path: PathBuf,
+    pub dev_root: PathBuf,
+    pub in_hub: bool,
+    pub metadata: SkillMetadata,
+    pub linked_agents: Vec<AgentId>,
+}
+
+/// Discovered skills from `manifest.dev_roots` along with any missing/non-directory roots.
+pub struct DevRootScanResult {
+    /// Maps `SkillName` -> `(skill_dir_path, owning_dev_root, metadata)`.
+    pub skills: BTreeMap<SkillName, (PathBuf, PathBuf, SkillMetadata)>,
+    pub missing_roots: Vec<PathBuf>,
+}
+
+/// Scan all configured `dev_roots` for direct child skill directories containing `SKILL.md`.
+///
+/// Earlier `dev_roots` take precedence when duplicate skill names appear across roots.
+pub fn scan_dev_root_skills(dev_roots: &[PathBuf]) -> Result<DevRootScanResult, EngineError> {
+    let mut skills = BTreeMap::new();
+    let mut missing_roots = Vec::new();
+
+    for root in dev_roots {
+        if !root.exists() || !root.is_dir() {
+            missing_roots.push(root.clone());
+            continue;
+        }
+        for entry_res in std::fs::read_dir(root).map_err(|source| EngineError::io(root, source))? {
+            let entry = entry_res.map_err(|source| EngineError::io(root, source))?;
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let Ok(skill_name) = SkillName::new(fname) else {
+                continue;
+            };
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let meta = read_skill_metadata(&path);
+            if !meta.has_skill_md {
+                continue;
+            }
+            skills
+                .entry(skill_name)
+                .or_insert_with(|| (path, root.clone(), meta));
+        }
+    }
+
+    Ok(DevRootScanResult {
+        skills,
+        missing_roots,
+    })
+}
+
+/// Resolve a direct dev skill (present in `manifest.dev_roots` and NOT in `hub_dir`).
+///
+/// Direct dev skills are symlinked straight into specific coding agents' `skills_dir`
+/// without being mounted into `~/.agents/skills/`.
+pub fn resolve_direct_dev_skill(
+    manifest: &Manifest,
+    hub_dir: &Path,
+    skill: &SkillName,
+) -> Option<PathBuf> {
+    if hub_dir.join(skill.as_str()).symlink_metadata().is_ok() {
+        return None;
+    }
+    for root in &manifest.dev_roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let candidate = root.join(skill.as_str());
+        if candidate.is_dir() && candidate.join("SKILL.md").is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 /// Determine whether a Hub skill is a self-developed source and return its source path.

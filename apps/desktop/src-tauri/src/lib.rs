@@ -91,6 +91,7 @@ pub fn run() {
             commands::apply_sync,
             commands::diff_agent_skill,
             commands::toggle_agent_skill,
+            commands::search_registry_skills,
             commands::install_skill,
             commands::inspect_refs,
             commands::uninstall_skill,
@@ -107,6 +108,9 @@ pub fn run() {
             commands::list_transactions,
             commands::undo_transaction,
             commands::prune_backups,
+            commands::get_dev_roots,
+            commands::add_dev_root,
+            commands::remove_dev_root,
             commands::get_app_settings,
             commands::update_app_settings,
         ])

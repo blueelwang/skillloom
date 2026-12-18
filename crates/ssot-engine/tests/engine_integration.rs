@@ -354,4 +354,140 @@ fn manually_symlinked_external_hub_skill_is_detected_as_dev_source() {
         .find(|r| r.skill.as_str() == "mysql-ddl-checker")
         .unwrap_or_else(|| panic!("mysql-ddl-checker row missing"));
     assert_eq!(row.source, SkillSource::Dev);
+    assert!(!row.direct_dev);
+}
+
+#[cfg(unix)]
+#[test]
+fn custom_dev_root_direct_links_to_specific_agents_without_touching_hub() {
+    let tmp = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let home = tmp.path();
+
+    // Prepare installed agents: Claude (DedicatedDir), Codex & Qoder (NativeHub), Antigravity (HubOnly)
+    fs::create_dir_all(home.join(".claude/skills")).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(home.join(".codex/skills")).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(home.join(".qoder/skills")).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(home.join(".gemini/antigravity")).unwrap_or_else(|e| panic!("{e}"));
+
+    // Custom dev skills folder with one real skill and one non-skill helper folder
+    let custom_dev_root = home.join("workspace/my-dev-skills");
+    let skill_dir = custom_dev_root.join("private-dev-skill");
+    write_skill(&skill_dir, "private-dev-skill", "# Internal dev skill");
+    fs::create_dir_all(custom_dev_root.join("notes-not-a-skill")).unwrap_or_else(|e| panic!("{e}"));
+
+    let env = MockEnv::with_home(home);
+    let reg = AgentRegistry::load(&env, None).unwrap_or_else(|e| panic!("{e}"));
+    let engine = SsotEngine::new(reg).unwrap_or_else(|e| panic!("{e}"));
+
+    // 1. Register custom dev root
+    let roots = engine
+        .add_dev_root(custom_dev_root.clone())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(roots, vec![custom_dev_root.clone()]);
+
+    let dev_skills = engine.list_dev_skills().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(dev_skills.len(), 1);
+    assert_eq!(dev_skills[0].skill.as_str(), "private-dev-skill");
+    assert!(!dev_skills[0].in_hub);
+    assert!(dev_skills[0].linked_agents.is_empty());
+
+    // 2. Link directly to claude (DedicatedDir) and codex (NativeHub), leaving qoder untouched
+    let skill = SkillName::new("private-dev-skill").unwrap_or_else(|e| panic!("{e}"));
+    let claude = AgentId::new("claude").unwrap_or_else(|e| panic!("{e}"));
+    let codex = AgentId::new("codex").unwrap_or_else(|e| panic!("{e}"));
+    let qoder = AgentId::new("qoder").unwrap_or_else(|e| panic!("{e}"));
+    let agy = AgentId::new("antigravity").unwrap_or_else(|e| panic!("{e}"));
+
+    // HubOnly agent must be rejected for direct linking
+    assert!(
+        engine
+            .link_dev_skill(&skill, std::slice::from_ref(&agy))
+            .is_err()
+    );
+
+    engine
+        .link_dev_skill(&skill, &[claude.clone(), codex.clone()])
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    // Crucially: NOT mounted in ~/.agents/skills/!
+    assert!(
+        home.join(".agents/skills/private-dev-skill")
+            .symlink_metadata()
+            .is_err(),
+        "direct dev skill must NOT be linked into ~/.agents/skills/"
+    );
+
+    // Symlinks point directly to custom_dev_root/private-dev-skill
+    let claude_link = home.join(".claude/skills/private-dev-skill");
+    let codex_link = home.join(".codex/skills/private-dev-skill");
+    let qoder_link = home.join(".qoder/skills/private-dev-skill");
+    assert!(claude_link.is_symlink());
+    assert!(codex_link.is_symlink());
+    assert!(qoder_link.symlink_metadata().is_err());
+    assert_eq!(
+        fs::read_link(&claude_link).unwrap_or_else(|e| panic!("{e}")),
+        skill_dir
+    );
+    assert_eq!(
+        fs::read_link(&codex_link).unwrap_or_else(|e| panic!("{e}")),
+        skill_dir
+    );
+
+    // 3. Status matrix shows direct_dev = true, Linked for claude & codex, Absent for qoder & antigravity
+    let matrix = engine.status().unwrap_or_else(|e| panic!("{e}"));
+    let row = matrix
+        .rows
+        .iter()
+        .find(|r| r.skill == skill)
+        .unwrap_or_else(|| panic!("private-dev-skill row missing"));
+    assert_eq!(row.source, SkillSource::Dev);
+    assert!(row.direct_dev);
+    assert_eq!(row.dev_path.as_deref(), Some(skill_dir.as_path()));
+    assert_eq!(row.cells.get(&claude), Some(&CellState::Linked));
+    assert_eq!(row.cells.get(&codex), Some(&CellState::Linked));
+    assert_eq!(row.cells.get(&qoder), Some(&CellState::Absent));
+    assert_eq!(row.cells.get(&agy), Some(&CellState::Absent));
+
+    // 4. Doctor must report completely healthy (no NativeHubShadow, no UnmountedDevSource)
+    let doc = engine.doctor().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        doc.error_count, 0,
+        "unexpected errors: {:?}",
+        doc.diagnostics
+    );
+    assert_eq!(
+        doc.warning_count, 0,
+        "unexpected warnings: {:?}",
+        doc.diagnostics
+    );
+
+    // 5. Removing codex symlink is detected by doctor and repaired by sync (still without touching Hub)
+    fs::remove_file(&codex_link).unwrap_or_else(|e| panic!("{e}"));
+    let doc_missing = engine.doctor().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(doc_missing.error_count, 1);
+
+    engine
+        .apply_sync(SyncOptions::default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(codex_link.is_symlink());
+    assert_eq!(
+        fs::read_link(&codex_link).unwrap_or_else(|e| panic!("{e}")),
+        skill_dir
+    );
+    assert!(
+        home.join(".agents/skills/private-dev-skill")
+            .symlink_metadata()
+            .is_err()
+    );
+
+    // 6. Unlink from codex leaves claude & dev source intact, and is undoable
+    engine
+        .unlink_dev_skill(&skill, std::slice::from_ref(&codex))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(codex_link.symlink_metadata().is_err());
+    assert!(claude_link.is_symlink());
+    assert!(skill_dir.join("SKILL.md").exists());
+
+    engine.undo(None).unwrap_or_else(|e| panic!("{e}"));
+    assert!(codex_link.is_symlink());
 }

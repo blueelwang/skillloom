@@ -44,6 +44,8 @@ export type CellState =
 export interface SkillMatrixRow {
   skill: string;
   source: SkillSource;
+  direct_dev?: boolean;
+  dev_path?: string | null;
   metadata: SkillMetadata;
   cells: Record<string, CellState>;
 }
@@ -182,6 +184,15 @@ export interface InstallOptions {
   force: boolean;
 }
 
+export interface RegistrySkillHit {
+  id: string;
+  source: string;
+  skill_id: string;
+  name: string;
+  installs: number;
+  install_spec: string;
+}
+
 export interface InstallResult {
   installed: Array<{
     skill: string;
@@ -224,11 +235,13 @@ export interface SkillUsageSummary {
   total_uses: number;
   last_used_at: string | null;
   sources: string[];
+  by_agent?: Record<string, number>;
 }
 
 export interface SkillHygieneEntry {
   skill: string;
   is_dev_source: boolean;
+  direct_dev?: boolean;
   startup_tokens: number;
   full_tokens: number;
   is_heavy: boolean;

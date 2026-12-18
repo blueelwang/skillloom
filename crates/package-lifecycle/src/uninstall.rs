@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use skillloom_agent_registry::{AgentId, DiscoveryMode};
-use skillloom_ssot_engine::{EngineError, SkillName, SsotEngine, resolve_dev_source_path};
+use skillloom_ssot_engine::{
+    EngineError, SkillName, SsotEngine, resolve_dev_source_path, resolve_direct_dev_skill,
+};
 
 use crate::error::LifecycleError;
 use crate::lockfile::load_lockfile;
@@ -52,7 +54,8 @@ pub fn inspect_references(
     let manifest = engine.load_manifest()?;
     let hub_skill = registry.hub_dir().join(skill.as_str());
     let exists_in_hub = hub_skill.symlink_metadata().is_ok();
-    let is_dev_source = resolve_dev_source_path(&manifest, registry.hub_dir(), skill).is_some();
+    let is_dev_source = resolve_dev_source_path(&manifest, registry.hub_dir(), skill).is_some()
+        || resolve_direct_dev_skill(&manifest, registry.hub_dir(), skill).is_some();
 
     let mut dedicated_set: BTreeSet<AgentId> = BTreeSet::new();
     let mut native_set: BTreeSet<AgentId> = BTreeSet::new();
@@ -63,9 +66,27 @@ pub fn inspect_references(
         let is_installed = detected.home_exists || detected.skills_dir_exists;
 
         match spec.discovery {
-            DiscoveryMode::HubOnly | DiscoveryMode::NativeHub => {
+            DiscoveryMode::HubOnly => {
                 if is_installed && exists_in_hub {
                     native_set.insert(spec.id.clone());
+                }
+            }
+            DiscoveryMode::NativeHub => {
+                if exists_in_hub {
+                    if is_installed {
+                        native_set.insert(spec.id.clone());
+                    }
+                } else {
+                    let declared = policy.is_some_and(|p| p.skills.contains(skill));
+                    let on_disk = spec
+                        .skills_dir
+                        .as_ref()
+                        .is_some_and(|d| d.join(skill.as_str()).symlink_metadata().is_ok());
+                    let is_override =
+                        policy.is_some_and(|p| p.allow_local_override.contains(skill));
+                    if (declared || on_disk) && !is_override {
+                        dedicated_set.insert(spec.id.clone());
+                    }
                 }
             }
             DiscoveryMode::DedicatedDir => {
@@ -102,6 +123,11 @@ pub fn detach_skill(
 ) -> Result<DetachResult, LifecycleError> {
     let registry = engine.registry();
     let mut manifest = engine.load_manifest()?;
+    let exists_in_hub = registry
+        .hub_dir()
+        .join(skill.as_str())
+        .symlink_metadata()
+        .is_ok();
     let mut tx = engine.journal().begin(format!("detach {skill}"));
 
     let mut detached_agents = Vec::new();
@@ -113,7 +139,9 @@ pub fn detach_skill(
             .get(agent_id.as_str())
             .ok_or_else(|| EngineError::UnknownAgent(agent_id.to_string()))?;
 
-        if spec.discovery != DiscoveryMode::DedicatedDir {
+        let can_detach = spec.discovery == DiscoveryMode::DedicatedDir
+            || (!exists_in_hub && spec.skills_dir.is_some());
+        if !can_detach {
             skipped_native_agents.push(agent_id.clone());
             continue;
         }

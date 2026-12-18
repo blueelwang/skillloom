@@ -58,7 +58,7 @@ export function SkillDrawer({
           <div className="flex items-center gap-2">
             <h2 className="truncate text-sm font-semibold">{row.skill}</h2>
             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {row.source}
+              {row.direct_dev ? t(lang, "badgeDevDirect") : row.source}
             </span>
           </div>
           {row.metadata.description && (
@@ -77,6 +77,23 @@ export function SkillDrawer({
       </div>
 
       <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+        {row.direct_dev && (
+          <div className="space-y-1.5 rounded-lg border border-violet-200 bg-violet-50/70 p-3 dark:border-violet-500/30 dark:bg-violet-500/10">
+            <p className="text-[11px] leading-relaxed text-violet-800 dark:text-violet-200">
+              {t(lang, "drawerDirectDevNote")}
+            </p>
+            {row.dev_path && (
+              <div className="pt-1">
+                <div className="text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                  {t(lang, "drawerDevPath")}
+                </div>
+                <div className="break-all font-mono text-[10px] text-slate-600 dark:text-slate-300">
+                  {row.dev_path}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {loading ? (
           <p className="text-slate-400">Loading...</p>
         ) : refs ? (
@@ -139,7 +156,8 @@ export function SkillDrawer({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap gap-2 border-t border-slate-200 p-4 dark:border-slate-800">
+      {!row.direct_dev && (
+        <div className="flex flex-wrap gap-2 border-t border-slate-200 p-4 dark:border-slate-800">
         {row.source === "hub" && (
           <button
             type="button"
@@ -169,7 +187,8 @@ export function SkillDrawer({
           <Trash2 className="h-3.5 w-3.5" />
           {t(lang, "btnUninstall")}
         </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use skillloom_agent_registry::{AgentId, AgentRegistry, DiscoveryMode, SyncMode};
@@ -11,7 +11,7 @@ use crate::doctor::{
 use crate::error::EngineError;
 use crate::journal::{JournalStore, TransactionRecord};
 use crate::manifest::{Manifest, TargetPolicy};
-use crate::skill::SkillName;
+use crate::skill::{SkillName, resolve_direct_dev_skill, scan_dev_root_skills};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncOptions {
@@ -158,6 +158,21 @@ pub fn plan_sync(
         }
     }
 
+    // 1b. Discover direct dev skills from manifest.dev_roots (NOT mounted to hub_dir).
+    let dev_scan = scan_dev_root_skills(&manifest.dev_roots)?;
+    for missing_root in dev_scan.missing_roots {
+        warnings.push(format!(
+            "dev_root missing on disk: {}",
+            missing_root.display()
+        ));
+    }
+    let direct_dev_skills: BTreeMap<SkillName, PathBuf> = dev_scan
+        .skills
+        .into_iter()
+        .filter(|(k, _)| !expected_hub_skills.contains(k))
+        .map(|(k, (path, _, _))| (k, path))
+        .collect();
+
     // 2. Sync each active agent.
     let empty_policy = TargetPolicy::default();
     for spec in active_agents(registry, manifest) {
@@ -167,97 +182,103 @@ pub fn plan_sync(
         let policy = manifest.targets.get(&spec.id).unwrap_or(&empty_policy);
         let sync_mode = effective_sync_mode(spec, Some(policy));
 
-        if spec.discovery == DiscoveryMode::DedicatedDir {
-            for skill in &policy.skills {
-                if !expected_hub_skills.contains(skill) {
-                    warnings.push(format!(
-                        "[{}] declared skill '{skill}' not found in hub",
-                        spec.id
-                    ));
-                    continue;
-                }
-                if policy.allow_local_override.contains(skill) {
+        for skill in &policy.skills {
+            let (target_link, source_for_hash) = if expected_hub_skills.contains(skill) {
+                if spec.discovery != DiscoveryMode::DedicatedDir {
                     continue;
                 }
                 let hub_skill = hub_dir.join(skill.as_str());
-                let dest = skills_dir.join(skill.as_str());
+                let src = manifest
+                    .dev_sources
+                    .get(skill)
+                    .cloned()
+                    .unwrap_or_else(|| hub_skill.clone());
+                (hub_skill, src)
+            } else if let Some(dev_path) = direct_dev_skills.get(skill) {
+                // Direct dev skill: symlink/copy directly from dev_root into agent's skills_dir
+                // (works for both DedicatedDir AND NativeHub agents without touching ~/.agents/skills/).
+                (dev_path.clone(), dev_path.clone())
+            } else {
+                warnings.push(format!(
+                    "[{}] declared skill '{skill}' not found in hub or dev_roots",
+                    spec.id
+                ));
+                continue;
+            };
 
-                match sync_mode {
-                    SyncMode::Symlink => match std::fs::symlink_metadata(&dest) {
-                        Err(_) => actions.push(SyncAction::CreateLink {
+            if policy.allow_local_override.contains(skill) {
+                continue;
+            }
+            let dest = skills_dir.join(skill.as_str());
+
+            match sync_mode {
+                SyncMode::Symlink => match std::fs::symlink_metadata(&dest) {
+                    Err(_) => actions.push(SyncAction::CreateLink {
+                        agent: spec.id.clone(),
+                        skill: skill.clone(),
+                        link: dest,
+                        target: target_link,
+                    }),
+                    Ok(m) if m.file_type().is_symlink() => {
+                        if !link_matches_expected(&dest, &target_link)? {
+                            let old_target = resolve_one_hop(&dest)?;
+                            actions.push(SyncAction::RelinkAgent {
+                                agent: spec.id.clone(),
+                                skill: skill.clone(),
+                                link: dest,
+                                old_target,
+                                new_target: target_link,
+                            });
+                        }
+                    }
+                    Ok(m) if m.is_dir() => {
+                        if opts.replace_copies {
+                            actions.push(SyncAction::ReplaceCopyWithLink {
+                                agent: spec.id.clone(),
+                                skill: skill.clone(),
+                                path: dest,
+                                target: target_link,
+                            });
+                        } else {
+                            warnings.push(format!(
+                                "[{}] '{}' is a real directory copy; pass replace_copies=true to backup and replace",
+                                spec.id,
+                                dest.display()
+                            ));
+                        }
+                    }
+                    Ok(_) => {}
+                },
+                SyncMode::Copy => match std::fs::symlink_metadata(&dest) {
+                    Err(_) => actions.push(SyncAction::SyncCopy {
+                        agent: spec.id.clone(),
+                        skill: skill.clone(),
+                        source: source_for_hash,
+                        dest,
+                        replace_existing: false,
+                    }),
+                    Ok(m) if m.file_type().is_symlink() => {
+                        actions.push(SyncAction::SyncCopy {
                             agent: spec.id.clone(),
                             skill: skill.clone(),
-                            link: dest,
-                            target: hub_skill,
-                        }),
-                        Ok(m) if m.file_type().is_symlink() => {
-                            if !link_matches_expected(&dest, &hub_skill)? {
-                                let old_target = resolve_one_hop(&dest)?;
-                                actions.push(SyncAction::RelinkAgent {
-                                    agent: spec.id.clone(),
-                                    skill: skill.clone(),
-                                    link: dest,
-                                    old_target,
-                                    new_target: hub_skill,
-                                });
-                            }
-                        }
-                        Ok(m) if m.is_dir() => {
-                            if opts.replace_copies {
-                                actions.push(SyncAction::ReplaceCopyWithLink {
-                                    agent: spec.id.clone(),
-                                    skill: skill.clone(),
-                                    path: dest,
-                                    target: hub_skill,
-                                });
-                            } else {
-                                warnings.push(format!(
-                                    "[{}] '{}' is a real directory copy; pass replace_copies=true to backup and replace",
-                                    spec.id,
-                                    dest.display()
-                                ));
-                            }
-                        }
-                        Ok(_) => {}
-                    },
-                    SyncMode::Copy => {
-                        let source_for_hash = manifest
-                            .dev_sources
-                            .get(skill)
-                            .cloned()
-                            .unwrap_or_else(|| hub_skill.clone());
-                        match std::fs::symlink_metadata(&dest) {
-                            Err(_) => actions.push(SyncAction::SyncCopy {
+                            source: source_for_hash,
+                            dest,
+                            replace_existing: true,
+                        });
+                    }
+                    Ok(m) if m.is_dir() => {
+                        if !dirs_have_same_hash(&dest, &source_for_hash)? {
+                            actions.push(SyncAction::SyncCopy {
                                 agent: spec.id.clone(),
                                 skill: skill.clone(),
                                 source: source_for_hash,
                                 dest,
-                                replace_existing: false,
-                            }),
-                            Ok(m) if m.file_type().is_symlink() => {
-                                actions.push(SyncAction::SyncCopy {
-                                    agent: spec.id.clone(),
-                                    skill: skill.clone(),
-                                    source: source_for_hash,
-                                    dest,
-                                    replace_existing: true,
-                                });
-                            }
-                            Ok(m) if m.is_dir() => {
-                                if !dirs_have_same_hash(&dest, &source_for_hash)? {
-                                    actions.push(SyncAction::SyncCopy {
-                                        agent: spec.id.clone(),
-                                        skill: skill.clone(),
-                                        source: source_for_hash,
-                                        dest,
-                                        replace_existing: true,
-                                    });
-                                }
-                            }
-                            Ok(_) => {}
+                                replace_existing: true,
+                            });
                         }
                     }
-                }
+                    Ok(_) => {}
+                },
             }
         }
 
@@ -469,4 +490,154 @@ pub fn promote_skill(
     })?;
     tx.write_manifest(manifest_path, &serialized)?;
     tx.commit()
+}
+
+/// Symlink (or copy, per agent sync mode) a self-developed skill from `manifest.dev_roots`
+/// directly into specific coding agents' `skills_dir` WITHOUT mounting into `~/.agents/skills/`.
+///
+/// Works for both `DedicatedDir` and `NativeHub` agents (any agent with a `skills_dir`).
+pub fn link_dev_skill(
+    registry: &AgentRegistry,
+    manifest_path: &Path,
+    manifest: &Manifest,
+    journal: &JournalStore,
+    skill: &SkillName,
+    agents: &[AgentId],
+) -> Result<TransactionRecord, EngineError> {
+    let dev_path =
+        resolve_direct_dev_skill(manifest, registry.hub_dir(), skill).ok_or_else(|| {
+            EngineError::SkillNotFound {
+                skill: skill.to_string(),
+                path: manifest
+                    .dev_roots
+                    .first()
+                    .map(|r| r.join(skill.as_str()))
+                    .unwrap_or_else(|| PathBuf::from(skill.as_str())),
+            }
+        })?;
+
+    // Validate all target agents before mutating anything.
+    for agent_id in agents {
+        let spec = registry
+            .get(agent_id.as_str())
+            .ok_or_else(|| EngineError::UnknownAgent(agent_id.to_string()))?;
+        if spec.skills_dir.is_none() {
+            return Err(EngineError::AgentHasNoSkillsDir(agent_id.to_string()));
+        }
+    }
+
+    let mut updated_manifest = manifest.clone();
+    let mut tx = journal.begin(format!(
+        "link dev skill {skill} -> {}",
+        agents
+            .iter()
+            .map(|a| a.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    ));
+
+    for agent_id in agents {
+        let Some(spec) = registry.get(agent_id.as_str()) else {
+            continue;
+        };
+        let Some(skills_dir) = &spec.skills_dir else {
+            continue;
+        };
+        let policy = updated_manifest
+            .targets
+            .entry(agent_id.clone())
+            .or_default();
+        let sync_mode = effective_sync_mode(spec, Some(policy));
+        let dest = skills_dir.join(skill.as_str());
+
+        if let Ok(meta) = std::fs::symlink_metadata(&dest) {
+            if meta.file_type().is_symlink() {
+                tx.remove_symlink(&dest)?;
+            } else if meta.is_dir() {
+                tx.backup_dir(&dest, agent_id.as_str())?;
+            }
+        }
+
+        match sync_mode {
+            SyncMode::Symlink => tx.create_symlink(&dest, &dev_path)?,
+            SyncMode::Copy => tx.copy_dir(&dev_path, &dest)?,
+        }
+
+        policy.skills.insert(skill.clone());
+        policy.allow_local_override.remove(skill);
+        policy.allow_local_only.remove(skill);
+    }
+
+    let serialized = toml::to_string_pretty(&updated_manifest).map_err(|source| {
+        EngineError::ManifestSerialize {
+            path: manifest_path.to_path_buf(),
+            source,
+        }
+    })?;
+    tx.write_manifest(manifest_path, &serialized)?;
+    tx.commit()
+}
+
+/// Remove direct symlinks/copies for a dev skill from specific coding agents without touching
+/// the developer's source directory in `dev_roots` or `~/.agents/skills/`.
+pub fn unlink_dev_skill(
+    registry: &AgentRegistry,
+    manifest_path: &Path,
+    manifest: &Manifest,
+    journal: &JournalStore,
+    skill: &SkillName,
+    agents: &[AgentId],
+) -> Result<Option<TransactionRecord>, EngineError> {
+    for agent_id in agents {
+        if registry.get(agent_id.as_str()).is_none() {
+            return Err(EngineError::UnknownAgent(agent_id.to_string()));
+        }
+    }
+
+    let mut updated_manifest = manifest.clone();
+    let mut tx = journal.begin(format!(
+        "unlink dev skill {skill} from {}",
+        agents
+            .iter()
+            .map(|a| a.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    ));
+    let mut manifest_changed = false;
+
+    for agent_id in agents {
+        if let Some(spec) = registry.get(agent_id.as_str())
+            && let Some(skills_dir) = &spec.skills_dir
+        {
+            let dest = skills_dir.join(skill.as_str());
+            if let Ok(meta) = std::fs::symlink_metadata(&dest) {
+                if meta.file_type().is_symlink() {
+                    tx.remove_symlink(&dest)?;
+                } else if meta.is_dir() {
+                    tx.backup_dir(&dest, agent_id.as_str())?;
+                }
+            }
+        }
+        if let Some(policy) = updated_manifest.targets.get_mut(agent_id)
+            && policy.skills.remove(skill)
+        {
+            manifest_changed = true;
+        }
+    }
+
+    if manifest_changed {
+        let serialized = toml::to_string_pretty(&updated_manifest).map_err(|source| {
+            EngineError::ManifestSerialize {
+                path: manifest_path.to_path_buf(),
+                source,
+            }
+        })?;
+        tx.write_manifest(manifest_path, &serialized)?;
+    }
+
+    if tx.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(tx.commit()?))
+    }
 }

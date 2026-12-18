@@ -1,13 +1,14 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
+use skillloom_agent_registry::env::expand_tilde;
 use skillloom_agent_registry::{AgentId, AgentRegistry, EnvProvider, SystemEnv};
 use skillloom_auto_absorb::{AbsorbDecision, AbsorbPolicy, AbsorbService, WatchConfig};
 use skillloom_context_hygiene::{AuditOptions, HygieneService};
 use skillloom_package_lifecycle::{InstallOptions, PackageManager, UninstallOptions};
 use skillloom_ssot_engine::{PromoteDestination, SkillName, SsotEngine, SyncOptions};
 
-use crate::args::{AbsorbActionArg, AbsorbSubcommand, Cli, Command, PromoteTarget};
+use crate::args::{AbsorbActionArg, AbsorbSubcommand, Cli, Command, DevSubcommand, PromoteTarget};
 use crate::output;
 
 pub fn run(cli: Cli) -> Result<ExitCode, String> {
@@ -119,6 +120,16 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
                 output::print_json(&diff)?;
             } else {
                 output::print_diff(&diff);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+
+        Command::Search { query, limit } => {
+            let hits = PackageManager::search_registry(&query, limit).map_err(|e| e.to_string())?;
+            if json {
+                output::print_json(&hits)?;
+            } else {
+                output::print_search_results(&query, &hits);
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -423,6 +434,95 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
             }
             Ok(ExitCode::SUCCESS)
         }
+
+        Command::Dev { action } => match action {
+            DevSubcommand::Roots => {
+                let roots = engine.list_dev_roots().map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&roots)?;
+                } else {
+                    output::print_dev_roots(&roots);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            DevSubcommand::AddRoot { path } => {
+                let expanded = expand_tilde(path.trim(), &env).map_err(|e| e.to_string())?;
+                let resolved = std::fs::canonicalize(&expanded).unwrap_or(expanded);
+                let roots = engine.add_dev_root(resolved).map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&roots)?;
+                } else {
+                    output::print_dev_roots(&roots);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            DevSubcommand::RemoveRoot { path } => {
+                let expanded = expand_tilde(path.trim(), &env).map_err(|e| e.to_string())?;
+                let resolved = std::fs::canonicalize(&expanded).unwrap_or(expanded);
+                let roots = engine
+                    .remove_dev_root(&resolved)
+                    .map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&roots)?;
+                } else {
+                    output::print_dev_roots(&roots);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            DevSubcommand::List => {
+                let items = engine.list_dev_skills().map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&items)?;
+                } else {
+                    output::print_dev_skills(&items);
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            DevSubcommand::Link { skill, agents } => {
+                let sname = SkillName::new(skill).map_err(|e| e.to_string())?;
+                let agent_ids = parse_agent_ids(&agents)?;
+                let tx = engine
+                    .link_dev_skill(&sname, &agent_ids)
+                    .map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&tx)?;
+                } else {
+                    println!(
+                        "Linked dev skill '{sname}' directly to {} (tx: {}, not mounted in ~/.agents/skills/)",
+                        agent_ids
+                            .iter()
+                            .map(|a| a.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        tx.id
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+            DevSubcommand::Unlink { skill, agents } => {
+                let sname = SkillName::new(skill).map_err(|e| e.to_string())?;
+                let agent_ids = parse_agent_ids(&agents)?;
+                let tx = engine
+                    .unlink_dev_skill(&sname, &agent_ids)
+                    .map_err(|e| e.to_string())?;
+                if json {
+                    output::print_json(&tx)?;
+                } else if let Some(rec) = tx {
+                    println!(
+                        "Unlinked dev skill '{sname}' from {} (tx: {})",
+                        agent_ids
+                            .iter()
+                            .map(|a| a.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        rec.id
+                    );
+                } else {
+                    println!("No links removed for '{sname}'.");
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+        },
     }
 }
 

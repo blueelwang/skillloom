@@ -7,7 +7,7 @@ use skillloom_agent_registry::{AgentId, AgentRegistry, AgentSpec, DiscoveryMode,
 use crate::error::EngineError;
 use crate::hash::hash_dir;
 use crate::manifest::{Manifest, TargetPolicy};
-use crate::skill::{SkillMetadata, SkillName, read_skill_metadata};
+use crate::skill::{SkillMetadata, SkillName, read_skill_metadata, scan_dev_root_skills};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,6 +20,9 @@ pub enum Severity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DiagnosticKind {
+    MissingDevRoot {
+        path: PathBuf,
+    },
     MissingDevSource {
         skill: SkillName,
         expected: PathBuf,
@@ -239,6 +242,20 @@ pub fn run_doctor(
     let mut diagnostics = hub_scan.diagnostics;
 
     // 1. Audit declared dev_sources and their mounts in hub_dir.
+    let dev_scan = scan_dev_root_skills(&manifest.dev_roots)?;
+    for missing_root in dev_scan.missing_roots {
+        diagnostics.push(Diagnostic {
+            severity: Severity::Warning,
+            detail: DiagnosticKind::MissingDevRoot { path: missing_root },
+        });
+    }
+    let direct_dev_skills: BTreeMap<SkillName, PathBuf> = dev_scan
+        .skills
+        .into_iter()
+        .filter(|(k, _)| !hub_skills.contains_key(k))
+        .map(|(k, (path, _, _))| (k, path))
+        .collect();
+
     for (skill, src_path) in &manifest.dev_sources {
         if !src_path.exists() {
             diagnostics.push(Diagnostic {
@@ -307,62 +324,43 @@ pub fn run_doctor(
         let policy = manifest.targets.get(&spec.id).unwrap_or(&empty_policy);
         let sync_mode = effective_sync_mode(spec, Some(policy));
 
-        // 2a. Check declared skills on DedicatedDir agents.
+        // 2a. Check declared skills on DedicatedDir agents (Hub + direct dev)
+        // and NativeHub agents (direct dev skills only).
         let mut reported_duplicates: BTreeSet<SkillName> = BTreeSet::new();
-        if spec.discovery == DiscoveryMode::DedicatedDir {
-            for skill in &policy.skills {
-                let Some((hub_path, _)) = hub_skills.get(skill) else {
+        for skill in &policy.skills {
+            let expected_source = if let Some((hub_path, _)) = hub_skills.get(skill) {
+                if spec.discovery == DiscoveryMode::DedicatedDir {
+                    hub_path
+                } else {
                     continue;
-                };
-                let entry_path = skills_dir.join(skill.as_str());
-                let Ok(meta) = std::fs::symlink_metadata(&entry_path) else {
-                    diagnostics.push(Diagnostic {
-                        severity: Severity::Error,
-                        detail: DiagnosticKind::MissingDeclaredLink {
-                            agent: spec.id.clone(),
-                            skill: skill.clone(),
-                            path: entry_path,
-                        },
-                    });
-                    continue;
-                };
+                }
+            } else if let Some(dev_path) = direct_dev_skills.get(skill) {
+                dev_path
+            } else {
+                continue;
+            };
 
-                match sync_mode {
-                    SyncMode::Symlink => {
-                        if meta.file_type().is_symlink() {
-                            if !entry_path.exists() {
-                                // Broken symlink will be reported in 2b scan.
-                                continue;
-                            }
-                            if !link_matches_expected(&entry_path, hub_path)? {
-                                let actual = resolve_one_hop(&entry_path)?;
-                                diagnostics.push(Diagnostic {
-                                    severity: Severity::Warning,
-                                    detail: DiagnosticKind::WrongSymlinkTarget {
-                                        agent: spec.id.clone(),
-                                        skill: skill.clone(),
-                                        path: entry_path,
-                                        actual,
-                                        expected: hub_path.clone(),
-                                    },
-                                });
-                            }
-                        } else if meta.is_dir() && !policy.allow_local_override.contains(skill) {
-                            let same = dirs_have_same_hash(&entry_path, hub_path)?;
-                            reported_duplicates.insert(skill.clone());
-                            diagnostics.push(Diagnostic {
-                                severity: Severity::Error,
-                                detail: DiagnosticKind::DuplicateCopy {
-                                    agent: spec.id.clone(),
-                                    skill: skill.clone(),
-                                    path: entry_path,
-                                    same_content: same,
-                                },
-                            });
+            let entry_path = skills_dir.join(skill.as_str());
+            let Ok(meta) = std::fs::symlink_metadata(&entry_path) else {
+                diagnostics.push(Diagnostic {
+                    severity: Severity::Error,
+                    detail: DiagnosticKind::MissingDeclaredLink {
+                        agent: spec.id.clone(),
+                        skill: skill.clone(),
+                        path: entry_path,
+                    },
+                });
+                continue;
+            };
+
+            match sync_mode {
+                SyncMode::Symlink => {
+                    if meta.file_type().is_symlink() {
+                        if !entry_path.exists() {
+                            // Broken symlink will be reported in 2b scan.
+                            continue;
                         }
-                    }
-                    SyncMode::Copy => {
-                        if meta.file_type().is_symlink() {
+                        if !link_matches_expected(&entry_path, expected_source)? {
                             let actual = resolve_one_hop(&entry_path)?;
                             diagnostics.push(Diagnostic {
                                 severity: Severity::Warning,
@@ -371,21 +369,48 @@ pub fn run_doctor(
                                     skill: skill.clone(),
                                     path: entry_path,
                                     actual,
-                                    expected: hub_path.clone(),
+                                    expected: expected_source.clone(),
                                 },
                             });
-                        } else if meta.is_dir() && !policy.allow_local_override.contains(skill) {
-                            let same = dirs_have_same_hash(&entry_path, hub_path)?;
-                            if !same {
-                                diagnostics.push(Diagnostic {
-                                    severity: Severity::Warning,
-                                    detail: DiagnosticKind::CopyOutOfSync {
-                                        agent: spec.id.clone(),
-                                        skill: skill.clone(),
-                                        path: entry_path,
-                                    },
-                                });
-                            }
+                        }
+                    } else if meta.is_dir() && !policy.allow_local_override.contains(skill) {
+                        let same = dirs_have_same_hash(&entry_path, expected_source)?;
+                        reported_duplicates.insert(skill.clone());
+                        diagnostics.push(Diagnostic {
+                            severity: Severity::Error,
+                            detail: DiagnosticKind::DuplicateCopy {
+                                agent: spec.id.clone(),
+                                skill: skill.clone(),
+                                path: entry_path,
+                                same_content: same,
+                            },
+                        });
+                    }
+                }
+                SyncMode::Copy => {
+                    if meta.file_type().is_symlink() {
+                        let actual = resolve_one_hop(&entry_path)?;
+                        diagnostics.push(Diagnostic {
+                            severity: Severity::Warning,
+                            detail: DiagnosticKind::WrongSymlinkTarget {
+                                agent: spec.id.clone(),
+                                skill: skill.clone(),
+                                path: entry_path,
+                                actual,
+                                expected: expected_source.clone(),
+                            },
+                        });
+                    } else if meta.is_dir() && !policy.allow_local_override.contains(skill) {
+                        let same = dirs_have_same_hash(&entry_path, expected_source)?;
+                        if !same {
+                            diagnostics.push(Diagnostic {
+                                severity: Severity::Warning,
+                                detail: DiagnosticKind::CopyOutOfSync {
+                                    agent: spec.id.clone(),
+                                    skill: skill.clone(),
+                                    path: entry_path,
+                                },
+                            });
                         }
                     }
                 }
@@ -469,6 +494,24 @@ pub fn run_doctor(
                     // Already checked in 2a for CopyOutOfSync.
                 } else if !reported_duplicates.contains(&skill) {
                     let same = dirs_have_same_hash(&path, hub_path)?;
+                    diagnostics.push(Diagnostic {
+                        severity: Severity::Error,
+                        detail: DiagnosticKind::DuplicateCopy {
+                            agent: spec.id.clone(),
+                            skill,
+                            path,
+                            same_content: same,
+                        },
+                    });
+                }
+            } else if let Some(dev_path) = direct_dev_skills.get(&skill) {
+                if policy.allow_local_override.contains(&skill) {
+                    continue;
+                }
+                if sync_mode == SyncMode::Copy && policy.skills.contains(&skill) {
+                    // Already checked in 2a for CopyOutOfSync.
+                } else if !reported_duplicates.contains(&skill) {
+                    let same = dirs_have_same_hash(&path, dev_path)?;
                     diagnostics.push(Diagnostic {
                         severity: Severity::Error,
                         detail: DiagnosticKind::DuplicateCopy {

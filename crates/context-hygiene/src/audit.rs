@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use skillloom_agent_registry::{AgentId, AgentRegistry, DiscoveryMode};
 use skillloom_package_lifecycle::PackageManager;
-use skillloom_ssot_engine::{SkillName, resolve_dev_source_path};
+use skillloom_ssot_engine::{SkillName, resolve_dev_source_path, scan_dev_root_skills};
 
 use crate::error::HygieneError;
 use crate::tokens::estimate_skill_tokens;
@@ -33,6 +33,8 @@ impl Default for AuditOptions {
 pub struct SkillHygieneEntry {
     pub skill: SkillName,
     pub is_dev_source: bool,
+    #[serde(default)]
+    pub direct_dev: bool,
     pub startup_tokens: u64,
     pub full_tokens: u64,
     pub is_heavy: bool,
@@ -159,6 +161,70 @@ pub fn run_audit(
             skill_entries.push(SkillHygieneEntry {
                 skill,
                 is_dev_source,
+                direct_dev: false,
+                startup_tokens,
+                full_tokens,
+                is_heavy,
+                usage,
+                last_activity_at,
+                inactive_days,
+                is_stale,
+                active_agents,
+            });
+        }
+    }
+
+    // 1b. Scan direct dev skills in `manifest.dev_roots` (not in Hub)
+    let mut counted_skills = hub_skills;
+    if let Ok(dev_scan) = scan_dev_root_skills(&manifest.dev_roots) {
+        for (skill, (path, _, _)) in dev_scan.skills {
+            if counted_skills.contains(&skill) {
+                continue;
+            }
+            counted_skills.insert(skill.clone());
+
+            let (startup_tokens, full_tokens) = estimate_skill_tokens(&path, skill.as_str());
+            let is_heavy = startup_tokens >= opts.heavy_token_threshold;
+            let usage = usage_map.get(&skill).cloned().unwrap_or_default();
+            let mtime = skill_md_mtime(&path);
+            let last_activity_at = usage.last_used_at.or(mtime);
+
+            let inactive_days = last_activity_at
+                .map(|ts| {
+                    let delta = now.signed_duration_since(ts);
+                    if delta.num_days() < 0 {
+                        0
+                    } else {
+                        delta.num_days() as u64
+                    }
+                })
+                .unwrap_or(0);
+            let is_stale = inactive_days >= opts.stale_days;
+
+            let mut active_agents = Vec::new();
+            for detected in &installed_agents {
+                let spec = &detected.spec;
+                let visible = spec
+                    .skills_dir
+                    .as_ref()
+                    .is_some_and(|d| d.join(skill.as_str()).exists());
+                if visible {
+                    active_agents.push(spec.id.clone());
+                    if let Some(b) = budgets.get_mut(&spec.id) {
+                        b.loaded_skill_count += 1;
+                        b.total_startup_tokens += startup_tokens;
+                        if is_stale {
+                            b.stale_skill_count += 1;
+                            b.reclaimable_tokens += startup_tokens;
+                        }
+                    }
+                }
+            }
+
+            skill_entries.push(SkillHygieneEntry {
+                skill,
+                is_dev_source: true,
+                direct_dev: true,
                 startup_tokens,
                 full_tokens,
                 is_heavy,
@@ -191,8 +257,8 @@ pub fn run_audit(
             let Ok(skill) = SkillName::new(fname) else {
                 continue;
             };
-            if hub_skills.contains(&skill) {
-                continue; // Already counted via Hub pass
+            if counted_skills.contains(&skill) {
+                continue; // Already counted via Hub or direct-dev pass
             }
             let path = entry_res.path();
             if !path.is_dir() {

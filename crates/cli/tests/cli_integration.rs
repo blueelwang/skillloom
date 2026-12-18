@@ -156,3 +156,92 @@ fn cli_end_to_end_install_doctor_refs_uninstall_undo_and_absorb() {
     assert!(home.join(".agents/skills/dropped-skill/SKILL.md").exists());
     assert!(home.join(".claude/skills/dropped-skill").is_symlink());
 }
+
+#[cfg(unix)]
+#[test]
+fn cli_dev_custom_root_direct_link_and_unlink() {
+    let tmp = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let home = tmp.path().join("home");
+    fs::create_dir_all(home.join(".claude/skills")).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(home.join(".codex/skills")).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(home.join(".qoder/skills")).unwrap_or_else(|e| panic!("{e}"));
+
+    let dev_root = home.join("custom-dev-skills");
+    let skill_dir = dev_root.join("my-custom-skill");
+    fs::create_dir_all(&skill_dir).unwrap_or_else(|e| panic!("{e}"));
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: my-custom-skill\ndescription: Custom dev skill\n---\n# Body\n",
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+
+    // 1. Add custom dev root using ~ path
+    let add = run_cli(&home, &["dev", "add-root", "~/custom-dev-skills", "--json"]);
+    assert!(
+        add.status.success(),
+        "add-root stderr: {}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+    assert!(String::from_utf8_lossy(&add.stdout).contains("custom-dev-skills"));
+
+    // 2. List discovered dev skills
+    let list = run_cli(&home, &["dev", "list", "--json"]);
+    assert!(list.status.success());
+    let list_json = String::from_utf8_lossy(&list.stdout);
+    assert!(list_json.contains("\"my-custom-skill\""));
+    assert!(list_json.contains("\"in_hub\": false"));
+
+    // 3. Direct link to claude and codex (bypassing ~/.agents/skills/)
+    let link = run_cli(
+        &home,
+        &["dev", "link", "my-custom-skill", "--agents", "claude,codex"],
+    );
+    assert!(
+        link.status.success(),
+        "dev link stderr: {}",
+        String::from_utf8_lossy(&link.stderr)
+    );
+    assert!(home.join(".claude/skills/my-custom-skill").is_symlink());
+    assert!(home.join(".codex/skills/my-custom-skill").is_symlink());
+    assert!(
+        home.join(".qoder/skills/my-custom-skill")
+            .symlink_metadata()
+            .is_err()
+    );
+    assert!(
+        home.join(".agents/skills/my-custom-skill")
+            .symlink_metadata()
+            .is_err()
+    );
+
+    // 4. Doctor must be healthy and status shows direct_dev = true
+    let doc = run_cli(&home, &["doctor"]);
+    assert!(doc.status.success());
+
+    let st = run_cli(&home, &["status", "--json"]);
+    assert!(st.status.success());
+    let st_json = String::from_utf8_lossy(&st.stdout);
+    assert!(st_json.contains("\"direct_dev\": true"));
+
+    // 5. Unlink from codex
+    let unlink = run_cli(
+        &home,
+        &["dev", "unlink", "my-custom-skill", "--agents", "codex"],
+    );
+    assert!(unlink.status.success());
+    assert!(
+        home.join(".codex/skills/my-custom-skill")
+            .symlink_metadata()
+            .is_err()
+    );
+    assert!(home.join(".claude/skills/my-custom-skill").is_symlink());
+    assert!(skill_dir.join("SKILL.md").exists());
+
+    // 6. Remove custom dev root
+    let rm = run_cli(
+        &home,
+        &["dev", "remove-root", "~/custom-dev-skills", "--json"],
+    );
+    assert!(rm.status.success());
+    assert_eq!(String::from_utf8_lossy(&rm.stdout).trim(), "[]");
+}
